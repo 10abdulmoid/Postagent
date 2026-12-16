@@ -31,7 +31,15 @@ class TestLLMAgent:
         assert "body" in kwargs["messages"][1]["content"]
         assert post.startswith("This changed")
         assert "https://example.com/a" in post
-        assert "#" in post
+
+    def test_cleans_ai_typography(self):
+        agent = LLMAgent("gsk_test")
+        text = "Caching is hard—really hard. It’s a “day‑to‑day” issue…\n\n#caching"
+        post = agent._clean_response(text, "https://example.com/a")
+        assert post == (
+            "Caching is hard, really hard. It's a \"day-to-day\" issue...\n\n"
+            "https://example.com/a\n\n#caching"
+        )
 
     def test_api_failure_returns_none(self):
         agent = LLMAgent("gsk_test")

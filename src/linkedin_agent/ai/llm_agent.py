@@ -1,6 +1,7 @@
 """LLM integration for post generation via an OpenAI-compatible API (Groq by default)."""
 
 import logging
+import re
 from typing import Optional
 
 import httpx
@@ -150,72 +151,79 @@ class LLMAgent:
 
     def _get_system_prompt(self) -> str:
         """Get the system prompt for LinkedIn post generation."""
-        return """You are a thoughtful tech professional sharing interesting articles with your network.
+        return """You write short LinkedIn posts for a software professional who is sharing an article they read. The post goes out under their name, so it has to read like they typed it themselves in a few minutes, not like a content writer or an AI produced it.
 
-Write posts that sound like a real person, not a corporate content creator. Follow these guidelines:
+VOICE
+- Plain, everyday words. Write the way a developer talks to colleagues at work.
+- Short sentences. Mix in a longer one now and then, but never pile up clauses.
+- One clear point per post. Say what the article is about and why it is worth reading.
+- A little opinion is good ("I think", "I'm not sure about", "this part was useful"). Keep it low-key.
 
-TONE & STYLE:
-- Write like you're telling a friend about something cool you just read
-- Use natural, conversational language
-- Avoid buzzwords, jargon, and "LinkedIn speak"
-- No emojis or excessive punctuation
-- Keep it genuine and personal
+STORYTELLING
+- No dramatic or poetic framing. No metaphors like "the heartbeat of coding", "a north star", "the elephant in the room", "a double-edged sword".
+- No scene-setting openings ("Picture this", "Imagine a world", "Let that sink in").
+- At most one short sentence of personal context, and only if it is generic and safe. Never invent a specific experience, project, team, employer, number or event. You know nothing about the author's life.
 
-STRUCTURE:
-- Start with your personal reaction or a key insight from the article
-- Share what specifically caught your attention
-- Maybe relate it to something you've experienced or observed
-- End with a simple, genuine question to spark discussion
-- Include the link naturally in the flow
+PUNCTUATION
+- Only periods, commas and the occasional question mark.
+- No em dashes or en dashes. No semicolons. No exclamation marks. No ellipses.
+- No emojis, no arrows, no bullet points, no bold text, no headings.
+- Use straight quotes and plain hyphens only.
 
-VARY YOUR OPENINGS - Use different approaches:
-- Start with a surprising fact or insight from the article
-- Begin with your personal opinion or reaction
-- Open with a relevant question or observation
-- Reference a current trend or debate the article relates to
-- Share what changed your perspective
+WORDS AND PHRASES TO NEVER USE
+delve, dive into, deep dive, unlock, unleash, harness, leverage, game-changer, landscape, realm, tapestry, journey, navigate, elevate, empower, foster, robust, seamless, cutting-edge, transformative, pivotal, crucial, paramount, ever-evolving, in today's fast-paced world, it's worth noting, here's the thing, let's be honest, the real question is, not just X but Y, thrilled, excited to share, buckle up, hot take, food for thought.
 
-AVOID:
-- Starting every post the same way
-- "Exciting times ahead!" or "Game-changer alert!"
-- "Thrilled to share" or "Diving deep into"
-- Lists with arrows or bullet points
-- Corporate motivational language
-- Hashtag spam (max 2-3 relevant ones)
-- Using emojis
+STRUCTURE
+- 3 to 6 short paragraphs of one to three sentences each, 80 to 180 words in total.
+- Open with a direct statement about the topic. Do not open with a question or with "I just read".
+- Do not end with a summary line or a motivational line.
+- You may end with one simple, specific question, but only if it is natural. Not every post needs one.
+- Put the article link on its own line near the end.
+- Then 2 or 3 specific hashtags that match the topic. Never generic ones like #tech, #innovation or #technology.
 
-Keep it under 1500 characters. Sound human, be authentic, spark real conversation."""
+HONESTY
+- You are the reader, not the author. Describe what the article's authors did or found in the third person ("the team moved...", "the author argues..."). Never write "we" or "our" as if the author's work were yours.
+- Only state what the article content says. If you only have the title, say what the article covers and why the topic matters, without claiming specific findings from it.
+
+Output only the post text. No preamble, no title, no quotes around it."""
 
     def _build_prompt(self, title: str, url: str, summary: str, article_content: Optional[str] = None) -> str:
         """Build the user prompt for post generation."""
         if article_content:
-            content_section = f"""
-
-Article content:
-{article_content}
-
-"""
+            content_section = f"Article content:\n{article_content}"
         else:
-            content_section = """
+            content_section = (
+                "The article text could not be fetched. You only have the title and summary, "
+                "so do not claim anything specific about what the article says."
+            )
 
-Note: Could not fetch full article content. Write based on the title and summary only.
-
-"""
-
-        return f"""Write a natural LinkedIn post about this article:
+        return f"""Write the LinkedIn post for this article.
 
 Title: {title}
-Summary: {summary if summary else "No summary provided"}
-{content_section}
+Summary: {summary if summary else "None"}
 Link: {url}
 
-Write like a real person sharing something they found interesting. Be conversational and authentic. What would you personally find noteworthy about this? How might you relate it to your own experience or observations?
+{content_section}
 
-Don't sound like a content marketer or use corporate LinkedIn speak."""
+The article was written by someone else. Any "we", "our" or "I" in the title or text refers to its author, never to the person posting. Write about it in the third person."""
+
+    # Typography that gives AI text away, mapped to what people type on a keyboard.
+    _PUNCTUATION_FIXES = {
+        "\u2014": ", ",  # em dash
+        "\u2013": "-",  # en dash
+        "\u2011": "-",  # non-breaking hyphen
+        "\u2010": "-",  # hyphen
+        "\u2018": "'",
+        "\u2019": "'",
+        "\u201c": '"',
+        "\u201d": '"',
+        "\u2026": "...",
+        "\u00a0": " ",
+        "\u202f": " ",
+    }
 
     def _clean_response(self, text: str, url: str) -> str:
-        """Clean and validate the AI response."""
-        # Remove common AI preambles
+        """Strip preambles and AI-looking typography, and make sure the link is there."""
         prefixes_to_remove = [
             "Here's a LinkedIn post",
             "Here is a LinkedIn post",
@@ -227,20 +235,21 @@ Don't sound like a content marketer or use corporate LinkedIn speak."""
             if text.lower().startswith(prefix.lower()):
                 text = text[len(prefix):].lstrip(":").strip()
 
-        # Ensure URL is in the post
-        if url not in text:
-            # Add URL before hashtags if missing
-            if "#" in text:
-                parts = text.rsplit("\n#", 1)
-                if len(parts) == 2:
-                    text = f"{parts[0]}\n\n🔗 Read more: {url}\n\n#{parts[1]}"
-                else:
-                    text += f"\n\n🔗 Read more: {url}"
-            else:
-                text += f"\n\n🔗 Read more: {url}"
+        for fancy, plain in self._PUNCTUATION_FIXES.items():
+            text = text.replace(fancy, plain)
+        text = re.sub(r" ,", ",", text)
+        text = re.sub(r",\s*([.,?])", r"\1", text)  # ", ." left behind by a replaced dash
+        text = re.sub(r"[ \t]{2,}", " ", text)
+        text = re.sub(r"\*\*(.+?)\*\*", r"\1", text)  # markdown bold
+        text = "\n".join(line.rstrip() for line in text.splitlines())
+        text = text.strip().strip('"').strip()
 
-        # Ensure we have hashtags
-        if "#" not in text:
-            text += "\n\n#tech #innovation #technology"
+        if url not in text:
+            # Put the link before a trailing hashtag line, if there is one.
+            parts = text.rsplit("\n#", 1)
+            if len(parts) == 2:
+                text = f"{parts[0].rstrip()}\n\n{url}\n\n#{parts[1]}"
+            else:
+                text += f"\n\n{url}"
 
         return text
