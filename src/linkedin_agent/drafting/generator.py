@@ -11,6 +11,11 @@ logger = logging.getLogger(__name__)
 
 
 def generate_post_draft(article: Article, api_key: str | None = None) -> str:
+    """Generate a LinkedIn post draft from an article. See draft_post."""
+    return draft_post(article, api_key)[0]
+
+
+def draft_post(article: Article, api_key: str | None = None) -> tuple[str, str | None]:
     """
     Generate a LinkedIn post draft from an article.
 
@@ -21,39 +26,43 @@ def generate_post_draft(article: Article, api_key: str | None = None) -> str:
         api_key: The user's AI provider key, or None
 
     Returns:
-        Post text
+        (post text, None) when the AI wrote it, or
+        (post text, reason) when the basic template was used because the AI could not.
+        With no key the reason is None too: the template is the expected result then.
     """
-    ai_post = _generate_with_ai(article, api_key) if api_key else None
-    if ai_post:
-        # Validate AI-generated post
-        is_valid, error = validate_post_text(ai_post)
-        if is_valid:
-            logger.info("Using AI-generated post")
-            return ai_post
-        else:
+    ai_problem = None
+    if api_key:
+        ai_post, ai_problem = _generate_with_ai(article, api_key)
+        if ai_post:
+            is_valid, error = validate_post_text(ai_post)
+            if is_valid:
+                logger.info("Using AI-generated post")
+                return ai_post, None
             logger.warning(f"AI post failed validation: {error}, using fallback")
+            ai_problem = f"The AI's post was unusable ({error})."
 
-    # Fallback to rule-based generation
     logger.info("Using rule-based post generation")
-    return _generate_rule_based(article)
+    return _generate_rule_based(article), ai_problem
 
 
-def _generate_with_ai(article: Article, api_key: str) -> str | None:
+def _generate_with_ai(article: Article, api_key: str) -> tuple[str | None, str | None]:
     """
     Generate post with the user's AI key.
 
     Returns:
-        AI-generated post or None
+        (AI-generated post, None) or (None, reason it failed)
     """
     try:
-        return LLMAgent(api_key).generate_linkedin_post(
+        agent = LLMAgent(api_key)
+        post = agent.generate_linkedin_post(
             title=article.title,
             url=article.url,
             summary=article.summary,
         )
+        return post, (None if post else agent.last_error or "The AI did not return a post.")
     except Exception as e:
         logger.error(f"AI generation error: {e}")
-        return None
+        return None, f"The AI request failed: {str(e)[:200]}"
 
 
 def _generate_rule_based(article: Article) -> str:

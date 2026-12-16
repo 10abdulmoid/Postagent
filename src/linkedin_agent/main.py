@@ -1,12 +1,14 @@
 """Main FastAPI application: multi-user, with Sign in with LinkedIn."""
 
 import logging
+import re
 import secrets
 import time
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
-from urllib.parse import quote
+from urllib.parse import quote, urlparse
 
 import feedparser
 import httpx
@@ -54,6 +56,9 @@ if not settings.secret_key:
 template_dir = Path(__file__).parent / "web" / "templates"
 static_dir = Path(__file__).parent / "web" / "static"
 templates = Jinja2Templates(directory=str(template_dir))
+templates.env.filters["datetime"] = lambda ts: (
+    datetime.fromtimestamp(int(ts), tz=timezone.utc).strftime("%d %b %Y, %H:%M UTC") if ts else ""
+)
 
 db: Optional[Database] = None
 scheduler: Optional[FeedScheduler] = None
@@ -152,6 +157,56 @@ def redirect(path: str, **messages: str) -> RedirectResponse:
     return RedirectResponse(url=f"{path}{'&' if '?' in path else '?'}{query}" if query else path, status_code=303)
 
 
+BROWSER_HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+        "(KHTML, like Gecko) Chrome/131.0 Safari/537.36"
+    ),
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "en-US,en;q=0.9",
+}
+
+
+def _meta_content(soup: BeautifulSoup, *keys: str) -> Optional[str]:
+    """First non-empty <meta> content among property= or name= keys."""
+    for key in keys:
+        tag = soup.find("meta", attrs={"property": key}) or soup.find("meta", attrs={"name": key})
+        if tag and tag.get("content", "").strip():
+            return tag["content"].strip()
+    return None
+
+
+async def fetch_article_metadata(url: str) -> tuple[Optional[str], str]:
+    """Fetch an article's title and description. Returns (title or None, summary)."""
+    try:
+        async with httpx.AsyncClient(timeout=10.0, headers=BROWSER_HEADERS) as client:
+            response = await client.get(url, follow_redirects=True)
+        if response.status_code != 200:
+            logger.warning(f"Article metadata fetch got HTTP {response.status_code} for {url}")
+            return None, ""
+        soup = BeautifulSoup(response.text, "html.parser")
+        title = _meta_content(soup, "og:title", "twitter:title")
+        if not title and soup.title:
+            title = soup.title.get_text().strip() or None
+        summary = _meta_content(soup, "og:description", "description", "twitter:description") or ""
+        return title, summary[:500]
+    except Exception as e:
+        logger.warning(f"Could not fetch article metadata: {e}")
+        return None, ""
+
+
+def title_from_url(url: str) -> str:
+    """Best-effort title from the URL's last path segment, e.g. a Medium slug."""
+    slug = urlparse(url).path.rstrip("/").rsplit("/", 1)[-1]
+    slug = re.sub(r"\.\w+$", "", slug)  # drop .html etc.
+    slug = re.sub(r"-[0-9a-f]{8,}$", "", slug)  # drop Medium-style trailing ids
+    words = [w for w in re.split(r"[-_]+", slug) if w]
+    if not words:
+        return urlparse(url).netloc or "Untitled Article"
+    text = " ".join(words)
+    return text[0].upper() + text[1:]
+
+
 def oauth_error(request: Request, message: str, detail: str, status_code: int):
     return render(
         request,
@@ -231,12 +286,19 @@ async def login(request: Request):
 
 
 @app.get("/oauth/linkedin/callback")
-async def oauth_callback(request: Request, code: str = None, state: str = None, error: str = None):
+async def oauth_callback(
+    request: Request,
+    code: str = None,
+    state: str = None,
+    error: str = None,
+    error_description: str = None,
+):
     expected_state = request.session.pop("oauth_state", None)
 
     if error:
-        logger.error(f"OAuth error: {error}")
-        return oauth_error(request, "LinkedIn returned an error during sign-in.", error, 400)
+        detail = f"{error}: {error_description}" if error_description else error
+        logger.error(f"OAuth error: {detail}")
+        return oauth_error(request, "LinkedIn returned an error during sign-in.", detail, 400)
     if not code or not state:
         return oauth_error(
             request,
@@ -371,25 +433,19 @@ async def add_article(
         if database.is_url_seen(user.id, normalized_url):
             return redirect("/", article_error="Article already exists")
 
-        title = article_title
-        summary = ""
-        if not title:
-            try:
-                async with httpx.AsyncClient(timeout=10.0) as client:
-                    response = await client.get(article_url, follow_redirects=True)
-                if response.status_code == 200:
-                    soup = BeautifulSoup(response.text, "html.parser")
-                    title_tag = soup.find("title")
-                    title = title_tag.get_text().strip() if title_tag else None
-                    meta_desc = soup.find("meta", attrs={"name": "description"})
-                    if meta_desc:
-                        summary = meta_desc.get("content", "")[:500]
-            except Exception as e:
-                logger.warning(f"Could not fetch article metadata: {e}")
+        fetched_title, summary = await fetch_article_metadata(article_url)
+        title = (article_title or "").strip() or fetched_title or title_from_url(article_url)
 
-        article = Article(title=title or "Untitled Article", url=normalized_url, summary=summary)
-        draft_id = await create_draft_for_article(database, user, article, include_image)
+        article = Article(title=title, url=normalized_url, summary=summary)
+        draft_id, ai_problem = await create_draft_for_article(database, user, article, include_image)
         logger.info(f"Created draft {draft_id} for user {user.id}: {article.title}")
+        if ai_problem:
+            logger.warning(f"Draft {draft_id} used the basic template: {ai_problem}")
+            return redirect(
+                "/drafts?status=PENDING",
+                success=f"Draft created for: {article.title[:50]}",
+                error=f"Used the basic template instead of AI. {ai_problem}",
+            )
         return redirect("/drafts?status=PENDING", success=f"Draft created for: {article.title[:50]}")
 
     except Exception as e:

@@ -78,6 +78,8 @@ class LLMAgent:
     def __init__(self, api_key: str):
         self.client = OpenAI(api_key=api_key, base_url=settings.ai_base_url, timeout=60)
         self.model = settings.ai_model
+        # Why the last generate_linkedin_post call returned None, for showing the user.
+        self.last_error: Optional[str] = None
 
     def validate_key(self) -> tuple[bool, str]:
         """Check the key works before saving it. Returns (ok, error_message)."""
@@ -103,6 +105,7 @@ class LLMAgent:
         Returns:
             Generated post text or None if generation fails
         """
+        self.last_error = None
         if not article_content:
             logger.info(f"No content provided, fetching from URL: {url}")
             article_content = fetch_article_content(url)
@@ -123,6 +126,7 @@ class LLMAgent:
 
             post_text = (response.choices[0].message.content or "").strip()
             if not post_text:
+                self.last_error = "The AI returned an empty reply."
                 return None
 
             post_text = self._clean_response(post_text, url)
@@ -130,8 +134,13 @@ class LLMAgent:
             logger.info(f"AI generated post ({len(post_text)} chars)")
             return post_text
 
+        except AuthenticationError:
+            logger.error("AI generation failed: API key rejected")
+            self.last_error = "Your API key was rejected. Save a new one in Settings."
+            return None
         except Exception as e:
             logger.error(f"AI generation failed: {e}")
+            self.last_error = f"The AI request failed: {str(e)[:200]}"
             return None
 
     def _get_system_prompt(self) -> str:
