@@ -13,9 +13,12 @@ class TestCrypto:
         assert ciphertext != "gsk_example_key_123"
         assert decrypt(ciphertext) == "gsk_example_key_123"
 
-    def test_wrong_secret_returns_none(self):
-        ciphertext = encrypt("gsk_example_key_123", secret_key="one")
-        assert decrypt(ciphertext, secret_key="two") is None
+    def test_wrong_key_returns_none(self):
+        from cryptography.fernet import Fernet
+
+        other = Fernet(Fernet.generate_key()).encrypt(b"gsk_example_key_123").decode()
+        assert decrypt(other) is None
+        assert decrypt("not-a-token") is None
 
 
 class TestPublicUrlGuard:

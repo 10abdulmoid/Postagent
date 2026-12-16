@@ -35,7 +35,7 @@
             <div style="flex: 1;">
                 <div class="draft-title">{{ draft.title }}</div>
                 <div class="draft-meta">
-                    <a href="{{ draft.url }}" target="_blank">{{ draft.url }}</a>
+                    <a href="{{ draft.url | http_url }}" target="_blank" rel="noopener noreferrer">{{ draft.url }}</a>
                     <span style="margin-left: 10px;">· Draft #{{ draft.id }}</span>
                     {% if draft.image_url %}
                         <span class="image-badge" title="Has Unsplash image">📷</span>
@@ -55,7 +55,7 @@
 
         {% if draft.image_thumb_url %}
         <div class="draft-image-preview">
-            <img src="{{ draft.image_thumb_url }}" alt="Post image preview" loading="lazy">
+            <img src="{{ draft.image_thumb_url | http_url }}" alt="Post image preview" loading="lazy">
             {% if draft.image_attribution %}
             <span class="image-attribution">{{ draft.image_attribution }}</span>
             {% endif %}

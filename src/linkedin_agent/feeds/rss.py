@@ -6,9 +6,33 @@ from typing import Optional
 import feedparser
 
 from ..models import Article
+from ..utils.safe_fetch import FetchBlocked, FetchFailed, safe_get
 from ..utils.time import parse_timestamp
+from ..utils.urls import is_http_url
 
 logger = logging.getLogger(__name__)
+
+MAX_FEED_BYTES = 5 * 1024 * 1024
+MAX_ENTRIES = 50
+
+
+def download_and_parse(url: str) -> feedparser.FeedParserDict:
+    """
+    Download a feed with the SSRF-safe fetcher, then parse the bytes.
+
+    feedparser is never given the URL: it would fetch it itself, with no timeout,
+    no size limit and no address checks on redirects.
+    Raises FetchBlocked or FetchFailed.
+    """
+    result = safe_get(
+        url,
+        max_bytes=MAX_FEED_BYTES,
+        truncate=False,
+        headers={"Accept": "application/rss+xml, application/atom+xml, application/xml, text/xml, */*"},
+    )
+    if result.status_code != 200:
+        raise FetchFailed(f"HTTP {result.status_code}")
+    return feedparser.parse(result.content, response_headers={"content-location": result.url})
 
 
 def fetch_feed(url: str) -> list[Article]:
@@ -23,14 +47,18 @@ def fetch_feed(url: str) -> list[Article]:
     """
     try:
         logger.info(f"Fetching feed: {url}")
-        feed = feedparser.parse(url)
+        try:
+            feed = download_and_parse(url)
+        except (FetchBlocked, FetchFailed) as e:
+            logger.warning(f"Could not fetch feed {url}: {e}")
+            return []
 
         if feed.bozo and not feed.entries:
             logger.error(f"Failed to parse feed {url}: {feed.get('bozo_exception', 'Unknown error')}")
             return []
 
         articles = []
-        for entry in feed.entries:
+        for entry in feed.entries[:MAX_ENTRIES]:
             article = _parse_entry(entry)
             if article:
                 articles.append(article)
@@ -61,17 +89,14 @@ def _parse_entry(entry: feedparser.FeedParserDict) -> Optional[Article]:
 
         # Extract link
         url = entry.get("link", "").strip()
-        if not url:
+        if not url or not is_http_url(url):
+            # Feed content is untrusted: no javascript:, file:, data: or other links.
             return None
 
         # Extract summary/description
-        summary = ""
-        if "summary" in entry:
-            summary = entry.summary
-        elif "description" in entry:
-            summary = entry.description
-        elif "content" in entry and entry.content:
-            summary = entry.content[0].get("value", "")
+        summary = entry.get("summary") or entry.get("description") or ""
+        if not summary and entry.get("content"):
+            summary = entry["content"][0].get("value", "")
 
         # Clean HTML tags from summary (basic)
         summary = _strip_html(summary).strip()

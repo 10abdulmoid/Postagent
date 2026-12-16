@@ -58,4 +58,22 @@
         <li>Paste it above. It is checked with Groq, then stored encrypted and used only for your drafts.</li>
     </ol>
 </div>
+
+<div class="card mb-30" style="margin-top: 30px; border-color: var(--accent-red);">
+    <div class="card-header" style="color: var(--accent-red);">> Delete my account</div>
+    <div class="card-body">
+        <p class="text-muted" style="margin-bottom: 15px; font-size: 12px;">
+            Permanently deletes your account, your LinkedIn sign-in token, your API key, your feeds
+            and all your drafts, and asks LinkedIn to revoke this app's access. Posts already on
+            LinkedIn stay there. This can't be undone.
+        </p>
+        <form method="post" action="/account/delete" onsubmit="return confirm('Delete your account and all your data? This cannot be undone.');">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <div class="form-row">
+                <input type="text" name="confirm" class="form-input" placeholder="Type DELETE to confirm" autocomplete="off" required>
+                <button type="submit" class="btn btn-danger">Delete my account</button>
+            </div>
+        </form>
+    </div>
+</div>
 {% endblock %}

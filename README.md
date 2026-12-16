@@ -103,10 +103,16 @@ linkedin-post-agent/
 
    Edit `.env` with your settings:
    ```bash
-   # Required: signs sessions and encrypts users' API keys
+   # development locally; leave unset (= production) on the server
+   APP_ENV=development
+
+   # Required: signs sessions (32+ characters in production)
    # python -c "import secrets; print(secrets.token_urlsafe(48))"
    SECRET_KEY=...
-   SECURE_COOKIES=false   # true when served over HTTPS
+
+   # Required in production: encrypts users' LinkedIn tokens and AI keys
+   # python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+   ENCRYPTION_KEY=...
 
    # LinkedIn OAuth credentials from your LinkedIn Developer App
    LINKEDIN_CLIENT_ID=your_client_id_here
@@ -126,7 +132,7 @@ linkedin-post-agent/
    AI_MODEL=openai/gpt-oss-120b
    ```
 
-   Keep `SECRET_KEY` stable: changing it signs everyone out and makes saved API keys unreadable (users re-enter them).
+   Keep `SECRET_KEY` and `ENCRYPTION_KEY` stable. Changing `SECRET_KEY` signs everyone out. Losing `ENCRYPTION_KEY` makes stored LinkedIn tokens and AI keys unreadable (users sign in and re-enter their key). To rotate `ENCRYPTION_KEY`, set `NEW_KEY,OLD_KEY`, restart (the app re-encrypts every row at startup, or run `python -m linkedin_agent.migrate_secrets`), then remove `OLD_KEY`.
 
 ## Usage
 
@@ -272,12 +278,14 @@ When the user has saved an API key, posts are written by the AI model (`AI_MODEL
 
 - ✅ **Human approval required**: No automatic posting without explicit user action
 - ✅ **Per-user isolation**: Every draft, feed and key is scoped to the signed-in user
-- ✅ **Signed session cookies**: HttpOnly, SameSite=Lax, Secure when `SECURE_COOKIES=true`
-- ✅ **CSRF protection**: OAuth `state` check plus a per-session token on every form
-- ✅ **Encrypted API keys**: Users' AI keys are stored encrypted (derived from `SECRET_KEY`) and never shown in full
-- ✅ **No internal fetches**: Article and feed URLs must resolve to public addresses
-- ✅ **Token expiration checking**: An expired LinkedIn token signs the user out
-- ✅ **No logging of tokens**: Access tokens never logged
+- ✅ **Signed session cookies**: HttpOnly, SameSite=Lax, 14-day expiry, always Secure in production
+- ✅ **CSRF protection**: single-use OAuth `state` plus a per-session token on every form
+- ✅ **Encrypted secrets**: LinkedIn tokens and AI keys are encrypted with `ENCRYPTION_KEY` (Fernet); keys are shown only as their last 4 characters
+- ✅ **No internal fetches**: every article and feed fetch re-checks each address it connects to (including redirects), with timeouts and size limits
+- ✅ **Rate limits and caps**: on sign-in, adding articles and feeds, polling and posting; per-user caps on feeds and pending drafts
+- ✅ **Secrets kept out of logs**: keys, tokens and connection-string passwords are redacted from every log line
+- ✅ **Hardened responses**: security headers, no API docs endpoints, no stack traces shown to users
+- ✅ **Account deletion**: Settings → Delete my account removes all of a user's data and revokes the LinkedIn token
 
 ## Database Schema
 

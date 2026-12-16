@@ -1,42 +1,13 @@
 """End-to-end tests for sign-in, per-user isolation, CSRF and the API key settings."""
 
-import os
 import re
 import time
 from urllib.parse import parse_qs, urlparse
 
-import pytest
 from fastapi.testclient import TestClient
 
 from linkedin_agent import main
-from linkedin_agent.db import Database
 from linkedin_agent.models import LinkedInProfile, Token
-
-POSTGRES_URL = os.environ.get("TEST_DATABASE_URL", "")
-
-
-@pytest.fixture(
-    params=[
-        "sqlite",
-        pytest.param(
-            "postgres",
-            marks=pytest.mark.skipif(not POSTGRES_URL, reason="set TEST_DATABASE_URL to run"),
-        ),
-    ]
-)
-def db(request, tmp_path, monkeypatch):
-    """Every test here runs on SQLite, and on Postgres when TEST_DATABASE_URL is set."""
-    if request.param == "postgres":
-        database = Database(database_url=POSTGRES_URL)
-        with database._connect() as conn:
-            conn.execute("TRUNCATE users, feeds, drafts, posted RESTART IDENTITY CASCADE")
-    else:
-        database = Database(str(tmp_path / "test.db"))
-    monkeypatch.setattr(main, "db", database)
-    # Tests use made-up hosts; the guard itself is tested separately.
-    monkeypatch.setattr(main, "is_public_http_url", lambda url: True)
-    yield database
-    database.close()
 
 
 def sign_in(monkeypatch, sub: str, name: str) -> TestClient:
@@ -129,7 +100,7 @@ def test_feeds_are_per_user(db, monkeypatch):
     alice = sign_in(monkeypatch, "alice-sub", "Alice")
     bob = sign_in(monkeypatch, "bob-sub", "Bob")
     monkeypatch.setattr(
-        main.feedparser, "parse", lambda url: type("F", (), {"bozo": False, "entries": [1]})()
+        main, "download_and_parse", lambda url: type("F", (), {"bozo": False, "entries": [1]})()
     )
 
     response = alice.post(
@@ -164,7 +135,7 @@ def test_api_key_is_validated_and_stored_encrypted(db, monkeypatch):
         "/settings/api-key", data={"api_key": "gsk_realkey_abcd1234", "csrf_token": csrf(alice)}
     )
     assert "API key saved" in response.text
-    assert "gsk_…1234" in response.text
+    assert "••••1234" in response.text
     assert "gsk_realkey_abcd1234" not in response.text
 
     with db._connect() as conn:
