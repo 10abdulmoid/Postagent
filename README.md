@@ -123,7 +123,7 @@ linkedin-post-agent/
 
    # AI provider: any OpenAI-compatible endpoint (users supply their own keys)
    AI_BASE_URL=https://api.groq.com/openai/v1
-   AI_MODEL=llama-3.3-70b-versatile
+   AI_MODEL=openai/gpt-oss-120b
    ```
 
    Keep `SECRET_KEY` stable: changing it signs everyone out and makes saved API keys unreadable (users re-enter them).
