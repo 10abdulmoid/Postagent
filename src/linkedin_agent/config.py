@@ -30,7 +30,7 @@ class Settings(BaseSettings):
 
     # AI provider (any OpenAI-compatible endpoint; each user supplies their own key)
     ai_base_url: str = "https://api.groq.com/openai/v1"
-    ai_model: str = "llama-3.3-70b-versatile"
+    ai_model: str = "openai/gpt-oss-120b"
 
     # Unsplash API Configuration
     unsplash_access_key: str = ""  # Get from https://unsplash.com/developers

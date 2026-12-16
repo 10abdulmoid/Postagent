@@ -114,6 +114,10 @@ class LLMAgent:
             prompt = self._build_prompt(title, url, summary, article_content)
 
             logger.info(f"Generating AI post for: {title}")
+            extra = {}
+            if "gpt-oss" in self.model:
+                # Reasoning model: its thinking counts toward max_tokens, so keep it short.
+                extra["reasoning_effort"] = "low"
             response = self.client.chat.completions.create(
                 model=self.model,
                 messages=[
@@ -121,7 +125,8 @@ class LLMAgent:
                     {"role": "user", "content": prompt},
                 ],
                 temperature=0.7,
-                max_tokens=500,
+                max_tokens=2000,
+                **extra,
             )
 
             post_text = (response.choices[0].message.content or "").strip()
