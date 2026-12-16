@@ -42,6 +42,10 @@ where = ["src"]
 [tool.setuptools.package-dir]
 "" = "src"
 
+# Ship the web UI's non-Python files with the package (needed for non-editable installs, e.g. Docker)
+[tool.setuptools.package-data]
+linkedin_agent = ["web/templates/*.html", "web/static/*"]
+
 [tool.black]
 line-length = 100
 target-version = ["py311"]
