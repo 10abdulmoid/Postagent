@@ -15,11 +15,12 @@ A human-in-the-loop autonomous agent that collects tech articles from RSS feeds,
 
 ## Features
 
-- 🔄 **Automated RSS Feed Monitoring**: Polls configured feeds on a schedule
-- 🤖 **AI-Powered Draft Generation**: Creates engaging LinkedIn posts from articles
+- 👥 **Multi-user**: Anyone can sign in with LinkedIn; each person has their own drafts, feeds and API key
+- 🔄 **Automated RSS Feed Monitoring**: Polls each user's feeds on a schedule
+- 🤖 **AI-Powered Draft Generation**: Writes posts with the user's own free Groq API key (any OpenAI-compatible provider works)
 - 👁️ **Human-in-the-Loop**: Requires manual approval before posting
-- 🔐 **Official LinkedIn API**: Uses OAuth 2.0 and UGC Posts API (no scraping)
-- 🗄️ **SQLite Database**: Tracks drafts, posts, and tokens
+- 🔐 **Official LinkedIn API**: Uses OAuth 2.0 / OpenID Connect and UGC Posts API (no scraping)
+- 🗄️ **Postgres or SQLite**: Neon Postgres in production (`DATABASE_URL`), a local SQLite file otherwise
 - 📅 **Background Scheduler**: APScheduler for automated feed polling
 - 🧪 **Tested**: Unit tests with pytest
 - 🐳 **Docker Support**: Containerized deployment ready
@@ -29,7 +30,7 @@ A human-in-the-loop autonomous agent that collects tech articles from RSS feeds,
 - **Python**: 3.11+
 - **Web Framework**: FastAPI + Jinja2 templates
 - **Scheduler**: APScheduler
-- **Database**: SQLite
+- **Database**: Postgres (Neon) in production, SQLite for local development
 - **HTTP**: requests
 - **RSS Parsing**: feedparser
 - **Testing**: pytest
@@ -66,10 +67,11 @@ linkedin-post-agent/
 ### Prerequisites
 
 1. **Python 3.11+** installed
-2. **LinkedIn Developer App** with OAuth 2.0 credentials
+2. **LinkedIn Developer App** (one for the whole site)
    - Create an app at: https://www.linkedin.com/developers/apps
-   - Add redirect URI: `http://localhost:8000/oauth/linkedin/callback`
-   - Request permissions: `w_member_social` (required), `r_liteprofile` (optional)
+   - Add the products **Sign In with LinkedIn using OpenID Connect** and **Share on LinkedIn**
+   - Add redirect URI: `http://localhost:8000/oauth/linkedin/callback` (and your public URL's `/oauth/linkedin/callback` when deployed)
+3. **Users bring their own AI key**: each user gets a free key at https://console.groq.com/keys and pastes it in Settings. The server needs no AI key.
 
 ### Installation
 
@@ -101,28 +103,30 @@ linkedin-post-agent/
 
    Edit `.env` with your settings:
    ```bash
+   # Required: signs sessions and encrypts users' API keys
+   # python -c "import secrets; print(secrets.token_urlsafe(48))"
+   SECRET_KEY=...
+   SECURE_COOKIES=false   # true when served over HTTPS
+
    # LinkedIn OAuth credentials from your LinkedIn Developer App
    LINKEDIN_CLIENT_ID=your_client_id_here
    LINKEDIN_CLIENT_SECRET=your_client_secret_here
    LINKEDIN_REDIRECT_URI=http://localhost:8000/oauth/linkedin/callback
-   LINKEDIN_SCOPES=w_member_social r_liteprofile
+   LINKEDIN_SCOPES=openid profile email w_member_social
 
-   # Optional: Manually provide person URN if /v2/me API fails
-   # Format: urn:li:person:YOUR_ID
-   LINKEDIN_PERSON_URN=
-
-   # RSS feeds to monitor (comma-separated)
-   FEEDS=https://news.ycombinator.com/rss,https://techcrunch.com/feed/
-
-   # Polling interval (in seconds)
+   # How often every user's feeds are polled (in seconds)
    POLL_SECONDS=1800
 
-   # Database path
+   # Database: Neon connection string in production; empty = local SQLite at DB_PATH
+   DATABASE_URL=
    DB_PATH=./data/agent.db
 
-   # Base URL for OAuth callbacks
-   BASE_URL=http://localhost:8000
+   # AI provider: any OpenAI-compatible endpoint (users supply their own keys)
+   AI_BASE_URL=https://api.groq.com/openai/v1
+   AI_MODEL=llama-3.3-70b-versatile
    ```
+
+   Keep `SECRET_KEY` stable: changing it signs everyone out and makes saved API keys unreadable (users re-enter them).
 
 ## Usage
 
@@ -137,28 +141,30 @@ linkedin-post-agent/
 
 2. **Follow the "Happy Path" workflow**:
 
-   **Step 1: Authenticate with LinkedIn**
+   **Step 1: Sign in with LinkedIn**
    - Navigate to http://localhost:8000
-   - Click "Login with LinkedIn"
+   - Click "Sign in with LinkedIn" (your LinkedIn account is your Postagent account)
    - Authorize the application
-   - You'll be redirected back with a success message
 
-   **Step 2: Poll RSS Feeds**
-   - Return to home page
-   - Click "Poll Feeds Now"
-   - The app will fetch articles and create drafts
+   **Step 2: Add your AI key**
+   - Open Settings, paste your free Groq key (`gsk_...`) and save
+   - Without a key, drafts use a basic template
 
-   **Step 3: Review Drafts**
+   **Step 3: Add feeds or articles**
+   - Add RSS feeds or paste an article link on the home page
+   - Click "Generate New Drafts" to poll your feeds now
+
+   **Step 4: Review Drafts**
    - Navigate to "Pending Drafts" or http://localhost:8000/drafts?status=PENDING
    - Review each generated post
 
-   **Step 4: Approve & Post**
+   **Step 5: Approve & Post**
    - Click "✓ Approve & Post" on any draft you want to publish
    - Confirm the action
    - The post will be published to your LinkedIn profile
 
 3. **Automatic polling**:
-   - Once started, the app automatically polls feeds every `POLL_SECONDS`
+   - Once started, the app automatically polls every user's feeds every `POLL_SECONDS`
    - New drafts are created automatically
    - You still need to manually approve each post
 
@@ -177,11 +183,23 @@ linkedin-post-agent/
    docker-compose down
    ```
 
+### Production database (Neon)
+
+User data must survive restarts, and free hosts like Render wipe their disk. Use a free Neon Postgres database:
+
+1. Create a project at https://neon.tech
+2. Copy the connection string from **Connect** (it looks like `postgresql://user:password@ep-xxxx.neon.tech/neondb?sslmode=require`)
+3. Set it as the `DATABASE_URL` environment variable on your host
+
+Tables are created automatically on first start. The connection string contains the database password: keep it in the host's environment settings, never in git.
+
 ## Running Tests
 
 ```bash
 pytest
 ```
+
+The end-to-end tests also run against Postgres when `TEST_DATABASE_URL` points at a disposable database (its tables are truncated).
 
 Run with coverage:
 ```bash
@@ -200,9 +218,9 @@ pytest --cov=linkedin_agent --cov-report=html
    - Endpoint: `https://www.linkedin.com/oauth/v2/accessToken`
    - Method: POST with `grant_type=authorization_code`
 
-3. **User Info** (optional): Fetch person URN
-   - Endpoint: `https://api.linkedin.com/v2/me`
-   - Requires: `r_liteprofile` scope
+3. **User Info**: Identify the member (creates or updates their Postagent account)
+   - Endpoint: `https://api.linkedin.com/v2/userinfo` (OpenID Connect)
+   - Requires: `openid profile` scopes (`email` adds the email address)
 
 ### Posting via UGC Posts API
 
@@ -232,14 +250,13 @@ pytest --cov=linkedin_agent --cov-report=html
 
 ### Required Permissions
 
-- **w_member_social** (REQUIRED): Post, comment, and react on behalf of the member
-- **r_liteprofile** (OPTIONAL): Read basic profile information to get person URN
-
-> **Note**: If you cannot obtain `r_liteprofile` or the `/v2/me` endpoint fails, you can manually set `LINKEDIN_PERSON_URN` in your `.env` file. Find your LinkedIn ID from your profile URL or using developer tools.
+- **openid, profile** (REQUIRED): Sign in and identify the member
+- **email** (OPTIONAL): Show the member's email
+- **w_member_social** (REQUIRED): Post on behalf of the member
 
 ## Draft Generation
 
-Posts are automatically generated with:
+When the user has saved an API key, posts are written by the AI model (`AI_MODEL`, Groq by default) from the article's content. Without a key, or if the AI call fails, a template is used:
 - **Title**: Used as the hook/headline
 - **Takeaways**: 2-4 bullet points from article summary
 - **Link**: Direct link to the article
@@ -254,24 +271,31 @@ Posts are automatically generated with:
 ## Security & Safety
 
 - ✅ **Human approval required**: No automatic posting without explicit user action
-- ✅ **OAuth state validation**: CSRF protection in OAuth flow
-- ✅ **Token expiration checking**: Validates tokens before posting
-- ✅ **Error handling**: Graceful degradation on API failures
-- ✅ **Secure secrets**: All credentials in environment variables
+- ✅ **Per-user isolation**: Every draft, feed and key is scoped to the signed-in user
+- ✅ **Signed session cookies**: HttpOnly, SameSite=Lax, Secure when `SECURE_COOKIES=true`
+- ✅ **CSRF protection**: OAuth `state` check plus a per-session token on every form
+- ✅ **Encrypted API keys**: Users' AI keys are stored encrypted (derived from `SECRET_KEY`) and never shown in full
+- ✅ **No internal fetches**: Article and feed URLs must resolve to public addresses
+- ✅ **Token expiration checking**: An expired LinkedIn token signs the user out
 - ✅ **No logging of tokens**: Access tokens never logged
 
 ## Database Schema
 
-### `tokens` table
-- `id`: Primary key (always 1)
-- `access_token`: LinkedIn OAuth access token
-- `expires_at`: Unix timestamp
-- `person_urn`: LinkedIn person URN
+### `users` table
+- `id`: Primary key
+- `linkedin_sub`: LinkedIn member id (unique)
+- `name`, `email`, `picture_url`: From LinkedIn
+- `person_urn`, `access_token`, `token_expires_at`: Used to post as this member
+- `groq_key_encrypted`: The user's encrypted AI key (nullable)
+
+### `feeds` table
+- `user_id`, `url` (unique per user)
 
 ### `drafts` table
 - `id`: Primary key (autoincrement)
+- `user_id`: Owner
 - `title`: Article title
-- `url`: Normalized article URL (unique)
+- `url`: Normalized article URL (unique per user)
 - `summary`: Article summary
 - `post_text`: Generated LinkedIn post text
 - `status`: PENDING, POSTED, or FAILED
@@ -280,18 +304,22 @@ Posts are automatically generated with:
 - `linkedin_response`: API response text (nullable)
 
 ### `posted` table
-- `url`: Normalized URL (primary key)
+- `user_id`, `url`: Primary key
 - `posted_at`: Unix timestamp
+
+The same tables are used on Postgres and SQLite. SQLite databases from the single-user version are migrated on startup: the old `drafts`, `posted` and `tokens` tables are renamed to `*_legacy` (kept, not deleted).
 
 ## Troubleshooting
 
-### "No person URN available"
-- Ensure you have `r_liteprofile` scope enabled
-- Or manually set `LINKEDIN_PERSON_URN` in `.env`
-- Format: `urn:li:person:YOUR_LINKEDIN_ID`
+### "Could not read your LinkedIn profile"
+- Add the **Sign In with LinkedIn using OpenID Connect** product to your LinkedIn app
+- Make sure `LINKEDIN_SCOPES` includes `openid profile`
 
-### "Token expired"
-- Click "Login with LinkedIn" again to refresh
+### Signed out unexpectedly
+- LinkedIn tokens last about 60 days; sign in again to renew
+
+### "The API key was rejected"
+- Copy the whole key from https://console.groq.com/keys and paste it again in Settings
 
 ### "Failed to post"
 - Check LinkedIn API status
@@ -299,8 +327,8 @@ Posts are automatically generated with:
 - Check logs for detailed error messages
 
 ### No feeds appearing
-- Verify `FEEDS` environment variable is set
-- Check feed URLs are valid and accessible
+- Add feeds on the home page (each user has their own)
+- Check feed URLs are valid and publicly accessible
 - Review application logs for feed parsing errors
 
 ## Development

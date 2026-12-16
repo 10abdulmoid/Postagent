@@ -1,12 +1,11 @@
-"""Ollama integration for AI-powered content generation."""
+"""LLM integration for post generation via an OpenAI-compatible API (Groq by default)."""
 
 import logging
 from typing import Optional
 
-import ollama
-from ollama import Client
 import httpx
 from bs4 import BeautifulSoup
+from openai import OpenAI, AuthenticationError
 
 from ..config import settings
 
@@ -16,11 +15,11 @@ logger = logging.getLogger(__name__)
 def fetch_article_content(url: str, max_chars: int = 4000) -> Optional[str]:
     """
     Fetch and extract the main text content from an article URL.
-    
+
     Args:
         url: The article URL
         max_chars: Maximum characters to return (to avoid token limits)
-    
+
     Returns:
         Extracted article text or None if fetch fails
     """
@@ -28,79 +27,68 @@ def fetch_article_content(url: str, max_chars: int = 4000) -> Optional[str]:
         headers = {
             "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36"
         }
-        
+
         with httpx.Client(timeout=15, follow_redirects=True) as client:
             response = client.get(url, headers=headers)
             response.raise_for_status()
-        
+
         soup = BeautifulSoup(response.text, "html.parser")
-        
+
         # Remove script, style, nav, footer, header elements
         for tag in soup(["script", "style", "nav", "footer", "header", "aside", "form", "noscript"]):
             tag.decompose()
-        
-        # Try to find main article content
-        article_content = None
-        
+
         # Look for common article containers
+        article_content = None
         for selector in ["article", "main", "[role='main']", ".post-content", ".article-content", ".entry-content", "#content", ".content"]:
             content = soup.select_one(selector)
             if content:
                 article_content = content
                 break
-        
+
         # Fall back to body if no article container found
         if not article_content:
             article_content = soup.body if soup.body else soup
-        
+
         # Extract text from paragraphs
         paragraphs = article_content.find_all("p")
         if paragraphs:
             text = "\n\n".join(p.get_text(strip=True) for p in paragraphs if p.get_text(strip=True))
         else:
             text = article_content.get_text(separator="\n", strip=True)
-        
+
         # Clean up whitespace
         lines = [line.strip() for line in text.split("\n") if line.strip()]
         text = "\n".join(lines)
-        
-        # Truncate to max_chars
+
         if len(text) > max_chars:
             text = text[:max_chars] + "..."
-        
+
         logger.info(f"Fetched {len(text)} chars from {url}")
         return text if text else None
-        
+
     except Exception as e:
         logger.warning(f"Failed to fetch article content from {url}: {e}")
         return None
 
 
-class OllamaAgent:
-    """AI Agent powered by Ollama for generating LinkedIn posts."""
+class LLMAgent:
+    """Generates LinkedIn posts with the user's own API key."""
 
-    def __init__(self):
-        """Initialize Ollama client."""
-        self.client = Client(host=settings.ollama_base_url)
-        self.model = settings.ollama_model
-        self.enabled = settings.ai_enabled
+    def __init__(self, api_key: str):
+        self.client = OpenAI(api_key=api_key, base_url=settings.ai_base_url, timeout=60)
+        self.model = settings.ai_model
 
-    def is_available(self) -> bool:
-        """Check if Ollama is available and model is loaded."""
-        if not self.enabled:
-            return False
+    def validate_key(self) -> tuple[bool, str]:
+        """Check the key works before saving it. Returns (ok, error_message)."""
         try:
-            # Try to list models to check connection
-            models = self.client.list()
-            model_names = [m.model for m in models.models]
-            # Check if our model is available (handle tags like :latest)
-            available = any(self.model in name or name.startswith(self.model) for name in model_names)
-            if not available:
-                logger.warning(f"Model {self.model} not found. Available: {model_names}")
-            return available
+            self.client.models.list()
+            return True, ""
+        except AuthenticationError:
+            return False, "The API key was rejected. Check that you copied the whole key."
         except Exception as e:
-            logger.warning(f"Ollama not available: {e}")
-            return False
+            logger.warning(f"Could not validate API key: {e}")
+            return False, "Could not reach the AI provider to check the key. Try again."
 
     def generate_linkedin_post(
         self,
@@ -110,58 +98,40 @@ class OllamaAgent:
         article_content: Optional[str] = None,
     ) -> Optional[str]:
         """
-        Generate an engaging LinkedIn post using AI.
-
-        Args:
-            title: Article title
-            url: Article URL
-            summary: Article summary/description
-            article_content: Optional full article content for more accurate generation
+        Generate an engaging LinkedIn post.
 
         Returns:
             Generated post text or None if generation fails
         """
-        if not self.enabled:
-            logger.info("AI generation disabled, using fallback")
-            return None
-
-        # If no article content provided, try to fetch it
         if not article_content:
             logger.info(f"No content provided, fetching from URL: {url}")
             article_content = fetch_article_content(url)
 
         try:
             prompt = self._build_prompt(title, url, summary, article_content)
-            
+
             logger.info(f"Generating AI post for: {title}")
-            response = self.client.chat(
+            response = self.client.chat.completions.create(
                 model=self.model,
                 messages=[
-                    {
-                        "role": "system",
-                        "content": self._get_system_prompt(),
-                    },
-                    {
-                        "role": "user",
-                        "content": prompt,
-                    },
+                    {"role": "system", "content": self._get_system_prompt()},
+                    {"role": "user", "content": prompt},
                 ],
-                options={
-                    "temperature": 0.7,
-                    "num_predict": 500,
-                },
+                temperature=0.7,
+                max_tokens=500,
             )
 
-            post_text = response.message.content.strip()
-            
-            # Validate and clean the response
+            post_text = (response.choices[0].message.content or "").strip()
+            if not post_text:
+                return None
+
             post_text = self._clean_response(post_text, url)
-            
+
             logger.info(f"AI generated post ({len(post_text)} chars)")
             return post_text
 
         except Exception as e:
-            logger.error(f"AI generation failed: {e}", exc_info=True)
+            logger.error(f"AI generation failed: {e}")
             return None
 
     def _get_system_prompt(self) -> str:
@@ -204,7 +174,6 @@ Keep it under 1500 characters. Sound human, be authentic, spark real conversatio
 
     def _build_prompt(self, title: str, url: str, summary: str, article_content: Optional[str] = None) -> str:
         """Build the user prompt for post generation."""
-        content_section = ""
         if article_content:
             content_section = f"""
 
@@ -218,7 +187,7 @@ Article content:
 Note: Could not fetch full article content. Write based on the title and summary only.
 
 """
-        
+
         return f"""Write a natural LinkedIn post about this article:
 
 Title: {title}
@@ -261,15 +230,3 @@ Don't sound like a content marketer or use corporate LinkedIn speak."""
             text += "\n\n#tech #innovation #technology"
 
         return text
-
-
-# Global agent instance
-_agent: Optional[OllamaAgent] = None
-
-
-def get_ollama_agent() -> OllamaAgent:
-    """Get or create the Ollama agent singleton."""
-    global _agent
-    if _agent is None:
-        _agent = OllamaAgent()
-    return _agent

@@ -1,5 +1,6 @@
-"""Background scheduler for polling feeds."""
+"""Background scheduler that polls every user's feeds."""
 
+import asyncio
 import logging
 
 from apscheduler.schedulers.background import BackgroundScheduler
@@ -7,7 +8,7 @@ from apscheduler.triggers.interval import IntervalTrigger
 
 from .config import settings
 from .db import Database
-from .web.routes import _poll_feeds_and_create_drafts
+from .services.polling import poll_for_user
 
 logger = logging.getLogger(__name__)
 
@@ -16,52 +17,33 @@ class FeedScheduler:
     """Background scheduler for polling RSS feeds."""
 
     def __init__(self, db: Database):
-        """
-        Initialize the scheduler.
-
-        Args:
-            db: Database instance
-        """
         self.db = db
         self.scheduler = BackgroundScheduler()
 
     def start(self) -> None:
-        """Start the scheduler."""
-        if not settings.feeds:
-            logger.warning("No feeds configured, scheduler will not run")
-            return
-
-        # Add job to poll feeds
         self.scheduler.add_job(
             func=self._poll_job,
             trigger=IntervalTrigger(seconds=settings.poll_seconds),
             id="poll_feeds",
-            name="Poll RSS feeds and create drafts",
+            name="Poll every user's RSS feeds and create drafts",
             replace_existing=True,
+            max_instances=1,
+            coalesce=True,
         )
-
         self.scheduler.start()
         logger.info(f"Scheduler started. Polling every {settings.poll_seconds} seconds.")
 
     def stop(self) -> None:
-        """Stop the scheduler."""
         if self.scheduler.running:
             self.scheduler.shutdown()
             logger.info("Scheduler stopped")
 
     def _poll_job(self) -> None:
-        """Job function for polling feeds."""
-        try:
-            logger.info("Running scheduled feed poll")
-            # Run the async function in sync context
-            import asyncio
-
+        """Runs in the scheduler's worker thread, so it gets its own event loop."""
+        users = self.db.get_users_with_feeds()
+        logger.info(f"Running scheduled feed poll for {len(users)} user(s)")
+        for user in users:
             try:
-                loop = asyncio.get_event_loop()
-            except RuntimeError:
-                loop = asyncio.new_event_loop()
-                asyncio.set_event_loop(loop)
-
-            loop.run_until_complete(_poll_feeds_and_create_drafts(self.db))
-        except Exception as e:
-            logger.error(f"Error in scheduled poll job: {e}", exc_info=True)
+                asyncio.run(poll_for_user(self.db, user))
+            except Exception as e:
+                logger.error(f"Scheduled poll failed for user {user.id}: {e}", exc_info=True)

@@ -4,26 +4,26 @@ import logging
 import random
 
 from ..models import Article
-from ..ai.ollama_agent import get_ollama_agent
+from ..ai.llm_agent import LLMAgent
 from .rules import DEFAULT_HASHTAGS, MAX_POST_LENGTH, truncate_text, validate_post_text
 
 logger = logging.getLogger(__name__)
 
 
-def generate_post_draft(article: Article) -> str:
+def generate_post_draft(article: Article, api_key: str | None = None) -> str:
     """
     Generate a LinkedIn post draft from an article.
-    
-    Uses AI (Ollama) if available, falls back to rule-based generation.
+
+    Uses AI when the user has an API key, falls back to rule-based generation.
 
     Args:
         article: Article to create post from
+        api_key: The user's AI provider key, or None
 
     Returns:
         Post text
     """
-    # Try AI-powered generation first
-    ai_post = _generate_with_ai(article)
+    ai_post = _generate_with_ai(article, api_key) if api_key else None
     if ai_post:
         # Validate AI-generated post
         is_valid, error = validate_post_text(ai_post)
@@ -38,24 +38,15 @@ def generate_post_draft(article: Article) -> str:
     return _generate_rule_based(article)
 
 
-def _generate_with_ai(article: Article) -> str | None:
+def _generate_with_ai(article: Article, api_key: str) -> str | None:
     """
-    Generate post using Ollama AI.
-    
-    Args:
-        article: Article to create post from
-        
+    Generate post with the user's AI key.
+
     Returns:
         AI-generated post or None
     """
     try:
-        agent = get_ollama_agent()
-        
-        if not agent.is_available():
-            logger.info("Ollama not available, skipping AI generation")
-            return None
-        
-        return agent.generate_linkedin_post(
+        return LLMAgent(api_key).generate_linkedin_post(
             title=article.title,
             url=article.url,
             summary=article.summary,

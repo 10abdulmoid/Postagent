@@ -1,0 +1,514 @@
+{% extends "base.html" %}
+
+{% block title %}Postagent: share what you read on LinkedIn, on your terms{% endblock %}
+
+{% block head %}
+<meta name="description" content="Postagent watches the feeds you follow, drafts a LinkedIn post for each new article with AI, and posts only what you approve.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700;800&display=swap" rel="stylesheet">
+{% endblock %}
+
+{% block content %}
+{% set linkedin_icon %}
+<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433c-1.144 0-2.063-.926-2.063-2.065 0-1.138.92-2.063 2.063-2.063 1.14 0 2.064.925 2.064 2.063 0 1.139-.925 2.065-2.064 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z"/></svg>
+{% endset %}
+
+<div class="lp">
+    <header class="lp-bar">
+        <a href="/" class="lp-logo">post<span>agent</span></a>
+        <a href="/login" class="lp-signin-small">Sign in</a>
+    </header>
+
+    <section class="lp-hero">
+        <div class="lp-hero-text">
+            <h1>Share what you read on LinkedIn. Approve every word first.</h1>
+            <p class="lp-lede">
+                Postagent watches the blogs and news feeds you follow and writes a LinkedIn post
+                for each new article. Then it waits. Nothing reaches your profile until you press
+                Approve.
+            </p>
+            <div class="lp-cta">
+                <a href="/login" class="lp-linkedin">{{ linkedin_icon }}Sign in with LinkedIn</a>
+                <p class="lp-cta-note">Free. Your LinkedIn account is your login, so there's no password to create.</p>
+            </div>
+        </div>
+
+        <figure class="lp-demo" aria-label="Example: an article becomes a draft that waits for approval">
+            <div class="lp-feed-item">
+                <div class="lp-feed-source">
+                    <span class="lp-mono">news.ycombinator.com/rss</span>
+                    <span class="lp-feed-time">new article</span>
+                </div>
+                <p class="lp-feed-title">Why we moved our job queue from Redis to Postgres</p>
+            </div>
+
+            <div class="lp-connector" aria-hidden="true"><span>drafting with AI</span></div>
+
+            <div class="lp-draft" id="demo-draft">
+                <div class="lp-draft-head">
+                    <span class="lp-draft-who">Your draft</span>
+                    <span class="lp-status lp-status-pending" id="demo-status">Pending</span>
+                </div>
+                <p class="lp-draft-text" id="demo-text">We ran our job queue on Redis for years and never questioned it. This write-up made me reconsider: one less system to run, transactions that cover the job and the data it touches, and good-enough throughput for most teams.
+
+Has anyone here made the same move? What made you go back, if you did?
+
+blog.example.dev/postgres-queues
+#postgres #backend</p>
+                <div class="lp-draft-actions" aria-live="polite">
+                    <button type="button" class="lp-approve" id="demo-approve">Approve &amp; post</button>
+                    <span class="lp-posted" id="demo-posted" hidden>Posted to your LinkedIn profile</span>
+                </div>
+            </div>
+            <figcaption class="lp-demo-caption">An example draft. Try approving it; nothing is actually posted.</figcaption>
+        </figure>
+    </section>
+
+    <section class="lp-section" aria-labelledby="how">
+        <h2 id="how">How it works</h2>
+        <ol class="lp-steps">
+            <li>
+                <span class="lp-step-n">1</span>
+                <h3>Sign in with LinkedIn</h3>
+                <p>One click. Postagent gets permission to post for you, and you get your own private workspace.</p>
+            </li>
+            <li>
+                <span class="lp-step-n">2</span>
+                <h3>Add your free AI key</h3>
+                <p>Create a key at Groq in a minute and paste it in Settings. It's what writes your drafts.</p>
+            </li>
+            <li>
+                <span class="lp-step-n">3</span>
+                <h3>Add feeds or paste a link</h3>
+                <p>Follow any blog's RSS feed, or drop in a single article. New articles become drafts automatically.</p>
+            </li>
+            <li>
+                <span class="lp-step-n">4</span>
+                <h3>Review and approve</h3>
+                <p>Read each draft. Approve the ones you like and they're posted to your profile. Ignore the rest.</p>
+            </li>
+        </ol>
+    </section>
+
+    <section class="lp-section lp-control" aria-labelledby="control">
+        <h2 id="control">What stays in your control</h2>
+        <dl class="lp-facts">
+            <div>
+                <dt>Nothing posts by itself</dt>
+                <dd>Postagent only drafts. Every post needs you to press Approve, one at a time.</dd>
+            </div>
+            <div>
+                <dt>Your own AI key</dt>
+                <dd>Drafts are written with your Groq key, which is stored encrypted and used only for your drafts. Without a key you still get simple template drafts.</dd>
+            </div>
+            <div>
+                <dt>Your account, nobody else's</dt>
+                <dd>Your feeds, drafts and history are visible only to you, and approved posts go to your own profile.</dd>
+            </div>
+            <div>
+                <dt>Official LinkedIn sign-in</dt>
+                <dd>Postagent uses LinkedIn's own sign-in and posting API. It never sees your LinkedIn password.</dd>
+            </div>
+        </dl>
+    </section>
+
+    <section class="lp-section" aria-labelledby="faq">
+        <h2 id="faq">Questions</h2>
+        <div class="lp-faq">
+            <details>
+                <summary>Does it cost anything?</summary>
+                <p>Postagent is free. Drafts are written with your own Groq API key, and Groq offers a free tier that covers everyday use.</p>
+            </details>
+            <details>
+                <summary>What kind of posts does it write?</summary>
+                <p>Short, conversational posts that react to the article, mention what stood out, end with a question for your network, and link to the source. No emoji walls or hashtag spam.</p>
+            </details>
+            <details>
+                <summary>How often does it check my feeds?</summary>
+                <p>On a regular schedule in the background, and whenever you click "Generate New Drafts". It skips articles you've already drafted or posted.</p>
+            </details>
+            <details>
+                <summary>Can I stop it?</summary>
+                <p>Yes. Remove your feeds and no new drafts are made. Pending drafts never post unless you approve them, and you can clear them all at once.</p>
+            </details>
+        </div>
+    </section>
+
+    <section class="lp-final">
+        <h2>Read something good today?</h2>
+        <p>Turn it into a post you're happy to put your name on.</p>
+        <a href="/login" class="lp-linkedin">{{ linkedin_icon }}Sign in with LinkedIn</a>
+    </section>
+
+    <footer class="lp-footer">
+        <span>© 2026 10abdulmoid</span>
+        <a href="https://github.com/10abdulmoid/Postagent" target="_blank" rel="noopener">Source on GitHub</a>
+    </footer>
+</div>
+
+<style>
+.lp {
+    --lp-sans: 'Schibsted Grotesk', system-ui, -apple-system, 'Segoe UI', sans-serif;
+    --lp-mono: 'JetBrains Mono', Consolas, monospace;
+    --lp-linkedin: #0a66c2;
+    /* The app's #555 muted grey is too dim for reading on black; lift it here. */
+    --text-muted: #8a8a8a;
+    --text-secondary: #a3a3a3;
+    max-width: 1120px;
+    margin: 0 auto;
+    font-family: var(--lp-sans);
+    font-size: 17px;
+    line-height: 1.55;
+    color: var(--text-primary);
+}
+.lp a:focus-visible, .lp button:focus-visible, .lp summary:focus-visible {
+    outline: 2px solid var(--accent-cyan);
+    outline-offset: 3px;
+    border-radius: 4px;
+}
+.lp-mono { font-family: var(--lp-mono); }
+
+/* Top bar */
+.lp-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 4px 0 56px;
+}
+.lp-logo {
+    font-family: var(--lp-mono);
+    font-weight: 700;
+    font-size: 18px;
+    color: var(--accent-cyan);
+    text-decoration: none;
+}
+.lp-logo span { color: var(--text-muted); }
+.lp-signin-small {
+    color: var(--text-secondary);
+    text-decoration: none;
+    font-size: 15px;
+}
+.lp-signin-small:hover { color: var(--text-primary); }
+
+/* Hero */
+.lp-hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+    gap: 64px;
+    align-items: center;
+    padding-bottom: 96px;
+}
+.lp-hero h1 {
+    font-size: clamp(2.3rem, 4.6vw, 3.6rem);
+    line-height: 1.05;
+    font-weight: 800;
+    letter-spacing: -0.025em;
+    margin-bottom: 24px;
+}
+.lp-lede {
+    font-size: 1.15rem;
+    color: var(--text-secondary);
+    max-width: 34em;
+    margin-bottom: 36px;
+}
+.lp-linkedin {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 14px 26px;
+    background: var(--lp-linkedin);
+    color: #fff;
+    font-weight: 700;
+    font-size: 1rem;
+    text-decoration: none;
+    border-radius: 999px;
+    transition: background-color 0.15s;
+}
+.lp-linkedin:hover { background: #004182; }
+.lp-cta-note {
+    margin-top: 14px;
+    font-size: 0.875rem;
+    color: var(--text-muted);
+}
+
+/* Demo: the memorable piece */
+.lp-demo { margin: 0; }
+.lp-feed-item {
+    border: 1px dashed var(--border-color);
+    border-radius: 6px;
+    padding: 14px 16px;
+}
+.lp-feed-source {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 12px;
+    color: var(--text-muted);
+    margin-bottom: 6px;
+}
+.lp-feed-time { font-family: var(--lp-mono); color: var(--accent-cyan); }
+.lp-feed-title { font-weight: 500; color: var(--text-primary); }
+
+.lp-connector {
+    position: relative;
+    height: 56px;
+    margin-left: 28px;
+    border-left: 1px solid var(--border-color);
+}
+.lp-connector span {
+    position: absolute;
+    left: 16px;
+    top: 50%;
+    transform: translateY(-50%);
+    font-family: var(--lp-mono);
+    font-size: 12px;
+    color: var(--text-muted);
+}
+
+.lp-draft {
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+    box-shadow: 0 30px 80px -30px rgba(0, 212, 255, 0.25);
+    transition: border-color 0.4s, box-shadow 0.4s;
+}
+.lp-draft.is-posted {
+    border-color: rgba(0, 255, 136, 0.5);
+    box-shadow: 0 30px 80px -30px rgba(0, 255, 136, 0.3);
+}
+.lp-draft-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--border-color);
+}
+.lp-draft-who { font-weight: 700; font-size: 0.95rem; }
+.lp-status {
+    font-family: var(--lp-mono);
+    font-size: 11px;
+    font-weight: 600;
+    padding: 3px 9px;
+    border-radius: 3px;
+}
+.lp-status-pending {
+    color: var(--accent-yellow);
+    background: rgba(255, 204, 0, 0.12);
+    border: 1px solid rgba(255, 204, 0, 0.3);
+}
+.lp-status-posted {
+    color: var(--accent-green);
+    background: rgba(0, 255, 136, 0.12);
+    border: 1px solid rgba(0, 255, 136, 0.3);
+}
+.lp-draft-text {
+    padding: 18px;
+    min-height: 15.5em;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font-size: 0.95rem;
+    line-height: 1.6;
+    color: var(--text-secondary);
+}
+.lp-draft-text.is-typing::after {
+    content: "";
+    display: inline-block;
+    width: 0.5em;
+    height: 1.1em;
+    margin-left: 2px;
+    vertical-align: text-bottom;
+    background: var(--accent-cyan);
+    animation: lp-blink 1s steps(1) infinite;
+}
+@keyframes lp-blink { 50% { opacity: 0; } }
+.lp-draft-actions {
+    padding: 14px 18px;
+    border-top: 1px solid var(--border-color);
+    min-height: 64px;
+    display: flex;
+    align-items: center;
+}
+.lp-approve {
+    font-family: var(--lp-sans);
+    font-size: 0.95rem;
+    font-weight: 700;
+    padding: 9px 18px;
+    border: none;
+    border-radius: 6px;
+    background: var(--accent-green);
+    color: #04140c;
+    cursor: pointer;
+}
+.lp-approve:hover { filter: brightness(1.1); }
+.lp-posted { color: var(--accent-green); font-weight: 500; font-size: 0.95rem; }
+.lp-demo-caption {
+    margin-top: 12px;
+    font-size: 0.8rem;
+    color: var(--text-muted);
+}
+
+/* Sections */
+.lp-section {
+    padding: 72px 0;
+    border-top: 1px solid var(--border-color);
+}
+.lp-section h2, .lp-final h2 {
+    font-size: 1.9rem;
+    font-weight: 800;
+    letter-spacing: -0.015em;
+    line-height: 1.15;
+    margin-bottom: 40px;
+}
+
+/* Steps: a real sequence, so numbered and joined by a line */
+.lp-steps {
+    list-style: none;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 32px;
+    position: relative;
+}
+.lp-steps::before {
+    content: "";
+    position: absolute;
+    top: 17px;
+    left: 18px;
+    right: 18px;
+    border-top: 1px solid var(--border-color);
+}
+.lp-steps li { position: relative; }
+.lp-step-n {
+    display: inline-grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    background: var(--bg-primary);
+    border: 1px solid var(--accent-cyan);
+    color: var(--accent-cyan);
+    font-family: var(--lp-mono);
+    font-weight: 600;
+    font-size: 14px;
+    margin-bottom: 18px;
+    position: relative;
+}
+.lp-steps h3 { font-size: 1.1rem; font-weight: 700; margin-bottom: 8px; }
+.lp-steps p { color: var(--text-secondary); font-size: 0.95rem; }
+
+/* Control */
+.lp-facts {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 36px 56px;
+}
+.lp-facts dt { font-weight: 700; font-size: 1.1rem; margin-bottom: 6px; }
+.lp-facts dd { color: var(--text-secondary); max-width: 32em; }
+
+/* FAQ */
+.lp-faq { max-width: 46em; }
+.lp-faq details { border-bottom: 1px solid var(--border-color); }
+.lp-faq summary {
+    cursor: pointer;
+    list-style: none;
+    padding: 18px 0;
+    font-weight: 500;
+    font-size: 1.05rem;
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+}
+.lp-faq summary::-webkit-details-marker { display: none; }
+.lp-faq summary::after {
+    content: "+";
+    font-family: var(--lp-mono);
+    color: var(--text-muted);
+    transition: transform 0.2s;
+}
+.lp-faq details[open] summary::after { transform: rotate(45deg); }
+.lp-faq details p { color: var(--text-secondary); padding: 0 0 20px; max-width: 40em; }
+
+/* Final call */
+.lp-final {
+    text-align: center;
+    padding: 88px 0 80px;
+    border-top: 1px solid var(--border-color);
+}
+.lp-final h2 { margin-bottom: 12px; }
+.lp-final p { color: var(--text-secondary); margin-bottom: 32px; }
+
+.lp-footer {
+    display: flex;
+    justify-content: space-between;
+    padding: 24px 0 8px;
+    border-top: 1px solid var(--border-color);
+    font-size: 0.85rem;
+    color: var(--text-muted);
+}
+.lp-footer a { color: var(--text-secondary); }
+
+@media (max-width: 900px) {
+    .lp-hero { grid-template-columns: 1fr; gap: 48px; padding-bottom: 72px; }
+    .lp-bar { padding-bottom: 40px; }
+    .lp-steps { grid-template-columns: 1fr; gap: 28px; }
+    .lp-steps::before { top: 18px; bottom: 18px; left: 18px; right: auto; border-top: none; border-left: 1px solid var(--border-color); }
+    .lp-steps li { padding-left: 56px; }
+    .lp-step-n { position: absolute; left: 0; top: -4px; }
+    .lp-facts { grid-template-columns: 1fr; gap: 28px; }
+}
+@media (max-width: 520px) {
+    .lp { font-size: 16px; }
+    .lp-section { padding: 56px 0; }
+    .lp-feed-source { flex-direction: column; gap: 2px; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .lp-draft, .lp-faq summary::after, .lp-linkedin { transition: none; }
+    .lp-draft-text.is-typing::after { animation: none; }
+}
+</style>
+
+<script>
+(function () {
+    const text = document.getElementById('demo-text');
+    const approve = document.getElementById('demo-approve');
+    const posted = document.getElementById('demo-posted');
+    const status = document.getElementById('demo-status');
+    const draft = document.getElementById('demo-draft');
+    const full = text.textContent;
+
+    // One orchestrated moment: the draft writes itself, then waits for you.
+    // It starts when the draft is on screen (below the fold on phones).
+    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches && 'IntersectionObserver' in window) {
+        approve.hidden = true;
+        text.textContent = '';
+        text.classList.add('is-typing');
+        let i = 0;
+        const step = () => {
+            i = Math.min(full.length, i + 3);
+            text.textContent = full.slice(0, i);
+            if (i < full.length) {
+                setTimeout(step, 18);
+            } else {
+                text.classList.remove('is-typing');
+                approve.hidden = false;
+            }
+        };
+        const observer = new IntersectionObserver((entries) => {
+            if (entries.some((entry) => entry.isIntersecting)) {
+                observer.disconnect();
+                setTimeout(step, 500);
+            }
+        }, { threshold: 0.4 });
+        observer.observe(draft);
+    }
+
+    approve.addEventListener('click', function () {
+        approve.hidden = true;
+        posted.hidden = false;
+        status.textContent = 'Posted';
+        status.classList.replace('lp-status-pending', 'lp-status-posted');
+        draft.classList.add('is-posted');
+    });
+})();
+</script>
+{% endblock %}

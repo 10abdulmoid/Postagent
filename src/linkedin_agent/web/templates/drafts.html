@@ -13,6 +13,13 @@
     </div>
 </div>
 
+{% if success %}
+<div class="alert alert-success">✓ {{ success }}</div>
+{% endif %}
+{% if error %}
+<div class="alert alert-error">✗ {{ error }}</div>
+{% endif %}
+
 {% if not drafts %}
     <div class="alert alert-info">
         No drafts found. 
@@ -67,7 +74,7 @@
             <div>
                 {% if draft.status == 'PENDING' %}
                     <form method="post" action="/drafts/{{ draft.id }}/approve" style="display: inline;">
-                        <input type="hidden" name="csrf_token" value="protected">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                         <button type="submit" class="btn btn-success btn-sm" onclick="return confirm('Post this to LinkedIn?{% if draft.image_url %} (includes image){% endif %}');">
                             ✓ Approve & Post{% if draft.image_url %} 📷{% endif %}
                         </button>
