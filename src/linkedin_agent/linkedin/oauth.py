@@ -17,6 +17,7 @@ logger = logging.getLogger(__name__)
 AUTHORIZE_URL = "https://www.linkedin.com/oauth/v2/authorization"
 TOKEN_URL = "https://www.linkedin.com/oauth/v2/accessToken"
 USER_INFO_URL = "https://api.linkedin.com/v2/userinfo"  # OpenID Connect endpoint
+REVOKE_URL = "https://www.linkedin.com/oauth/v2/revoke"
 
 
 def generate_authorization_url(state: Optional[str] = None) -> tuple[str, str]:
@@ -136,6 +137,27 @@ def fetch_userinfo(access_token: str) -> Optional[LinkedInProfile]:
     except Exception as e:
         logger.warning(f"Error fetching user info: {e}")
         return None
+
+
+def revoke_token(access_token: str) -> bool:
+    """Ask LinkedIn to revoke an access token (best effort, used on account deletion)."""
+    try:
+        response = requests.post(
+            REVOKE_URL,
+            data={
+                "client_id": settings.linkedin_client_id,
+                "client_secret": settings.linkedin_client_secret,
+                "token": access_token,
+            },
+            headers={"Content-Type": "application/x-www-form-urlencoded"},
+            timeout=10,
+        )
+        if response.status_code != 200:
+            logger.warning(f"Token revocation returned HTTP {response.status_code}")
+        return response.status_code == 200
+    except Exception as e:
+        logger.warning(f"Token revocation failed: {type(e).__name__}")
+        return False
 
 
 def is_token_valid(token: Optional[Token]) -> bool:

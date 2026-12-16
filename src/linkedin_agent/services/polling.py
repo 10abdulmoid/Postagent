@@ -68,7 +68,14 @@ async def create_draft_for_article(
         image_thumb_url=image_thumb_url,
         image_attribution=image_attribution,
     )
-    return db.create_draft(user.id, draft), ai_problem
+    draft_id = db.create_draft(user.id, draft)
+    db.prune_drafts(user.id, keep=settings.max_kept_drafts_per_user)
+    return draft_id, ai_problem
+
+
+def pending_room(db: Database, user: User) -> int:
+    """How many more pending drafts the user may have."""
+    return max(0, settings.max_pending_drafts_per_user - db.count_drafts(user.id)["PENDING"])
 
 
 async def poll_for_user(
@@ -82,6 +89,10 @@ async def poll_for_user(
     """
     feeds = db.get_feeds(user.id)
     if not feeds:
+        return 0
+    max_drafts = min(max_drafts, pending_room(db, user))
+    if max_drafts <= 0:
+        logger.info(f"User {user.id} is at the pending-draft limit; skipping poll.")
         return 0
 
     created = 0

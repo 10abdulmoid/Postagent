@@ -234,7 +234,7 @@
                 <div class="nav-section-title">> Account</div>
                 <div class="profile-card">
                     {% if user.picture_url %}
-                    <img class="profile-icon" src="{{ user.picture_url }}" alt="" referrerpolicy="no-referrer">
+                    <img class="profile-icon" src="{{ user.picture_url | http_url }}" alt="" referrerpolicy="no-referrer">
                     {% else %}
                     <div class="profile-icon">👤</div>
                     {% endif %}

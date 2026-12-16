@@ -17,9 +17,21 @@ from pathlib import Path
 from typing import Any, Iterator, Optional, Sequence
 from urllib.parse import urlparse
 
+from .crypto import decrypt, encrypt, is_current, looks_encrypted
 from .models import Draft, Feed, LinkedInProfile, Token, User
 
 logger = logging.getLogger(__name__)
+
+# Upper bounds on stored text, so one row can't be arbitrarily large.
+MAX_TITLE = 300
+MAX_URL = 2048
+MAX_SUMMARY = 2000
+MAX_POST_TEXT = 3000
+MAX_LINKEDIN_RESPONSE = 2000
+
+
+def _cap(value: Optional[str], limit: int) -> Optional[str]:
+    return value[:limit] if value else value
 
 SQLITE_SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
@@ -251,7 +263,7 @@ class Database:
                     profile.email,
                     profile.picture_url,
                     token.person_urn or profile.person_urn,
-                    token.access_token,
+                    encrypt(token.access_token),
                     token.expires_at,
                     int(time.time()),
                 ),
@@ -271,6 +283,56 @@ class Database:
                 (encrypted_key, user_id),
             )
 
+    def delete_user(self, user_id: int) -> bool:
+        """Delete the user and everything they own. Returns False if there was no such user."""
+        with self._connect() as conn:
+            # Child rows first, so this works even where foreign keys aren't enforced.
+            for table in ("drafts", "feeds", "posted"):
+                conn.execute(f"DELETE FROM {table} WHERE user_id = ?", (user_id,))
+            cursor = conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
+            return cursor.rowcount > 0
+
+    def migrate_secrets(self) -> dict[str, int]:
+        """
+        Encrypt plaintext LinkedIn tokens and re-encrypt secrets that use an older key
+        (e.g. AI keys encrypted with the SECRET_KEY-derived key) with the current
+        ENCRYPTION_KEY. Safe to run any number of times.
+        """
+        counts = {"tokens_encrypted": 0, "secrets_reencrypted": 0, "unreadable": 0}
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT id, access_token, groq_key_encrypted FROM users"
+            ).fetchall()
+            for row in rows:
+                updates = {}
+                token = row["access_token"]
+                if token and not looks_encrypted(token):
+                    updates["access_token"] = encrypt(token)
+                    counts["tokens_encrypted"] += 1
+                for column in ("access_token", "groq_key_encrypted"):
+                    value = updates.get(column, row[column])
+                    if not value or column in updates or is_current(value):
+                        continue
+                    plain = decrypt(value)
+                    if plain is None:
+                        counts["unreadable"] += 1
+                        logger.warning(
+                            f"User {row['id']}: stored {column} can't be decrypted with any "
+                            "configured key; they will need to sign in or save their key again."
+                        )
+                        continue
+                    updates[column] = encrypt(plain)
+                    counts["secrets_reencrypted"] += 1
+                if updates:
+                    assignments = ", ".join(f"{column} = ?" for column in updates)
+                    conn.execute(
+                        f"UPDATE users SET {assignments} WHERE id = ?",
+                        (*updates.values(), row["id"]),
+                    )
+        if counts["tokens_encrypted"] or counts["secrets_reencrypted"]:
+            logger.info(f"Secret migration: {counts}")
+        return counts
+
     def get_users_with_feeds(self) -> list[User]:
         with self._connect() as conn:
             rows = conn.execute(
@@ -288,6 +350,13 @@ class Database:
                 (user_id, url),
             )
             return cursor.rowcount > 0
+
+    def count_feeds(self, user_id: int) -> int:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT COUNT(*) AS n FROM feeds WHERE user_id = ?", (user_id,)
+            ).fetchone()
+        return int(row["n"])
 
     def remove_feed(self, user_id: int, url: str) -> bool:
         """Remove a feed. Returns False if the user didn't have it."""
@@ -318,15 +387,15 @@ class Database:
                 """,
                 (
                     user_id,
-                    draft.title,
-                    draft.url,
-                    draft.summary,
-                    draft.post_text,
+                    _cap(draft.title, MAX_TITLE),
+                    _cap(draft.url, MAX_URL),
+                    _cap(draft.summary, MAX_SUMMARY),
+                    _cap(draft.post_text, MAX_POST_TEXT),
                     draft.status,
                     draft.created_at,
-                    draft.image_url,
-                    draft.image_thumb_url,
-                    draft.image_attribution,
+                    _cap(draft.image_url, MAX_URL),
+                    _cap(draft.image_thumb_url, MAX_URL),
+                    _cap(draft.image_attribution, MAX_TITLE),
                 ),
             ).fetchone()
         return row["id"]
@@ -382,8 +451,23 @@ class Database:
                 SET status = ?, posted_at = ?, linkedin_response = ?
                 WHERE id = ? AND user_id = ?
                 """,
-                (status, posted_at, linkedin_response, draft_id, user_id),
+                (status, posted_at, _cap(linkedin_response, MAX_LINKEDIN_RESPONSE), draft_id, user_id),
             )
+
+    def prune_drafts(self, user_id: int, keep: int) -> int:
+        """Delete the user's oldest posted/failed drafts beyond the newest `keep`."""
+        with self._connect() as conn:
+            cursor = conn.execute(
+                """
+                DELETE FROM drafts
+                WHERE user_id = ? AND status <> 'PENDING' AND id NOT IN (
+                    SELECT id FROM drafts WHERE user_id = ? AND status <> 'PENDING'
+                    ORDER BY id DESC LIMIT ?
+                )
+                """,
+                (user_id, user_id, keep),
+            )
+            return cursor.rowcount
 
     def delete_drafts_by_status(self, user_id: int, status: str) -> int:
         """Delete the user's drafts with a status. Returns how many were deleted."""
@@ -418,6 +502,15 @@ class Database:
     # ---------- Row mapping (sqlite3.Row and psycopg dict rows both index by name) ----------
 
     @staticmethod
+    def _read_token(stored: Optional[str]) -> Optional[str]:
+        """Decrypt a stored LinkedIn token. Unreadable means signed out (they sign in again)."""
+        if not stored:
+            return None
+        if not looks_encrypted(stored):
+            return stored  # plaintext from before encryption; migrate_secrets() fixes it
+        return decrypt(stored)
+
+    @staticmethod
     def _row_to_user(row: Any) -> User:
         return User(
             id=row["id"],
@@ -426,7 +519,7 @@ class Database:
             email=row["email"],
             picture_url=row["picture_url"],
             person_urn=row["person_urn"],
-            access_token=row["access_token"],
+            access_token=Database._read_token(row["access_token"]),
             token_expires_at=row["token_expires_at"],
             groq_key_encrypted=row["groq_key_encrypted"],
             created_at=row["created_at"],

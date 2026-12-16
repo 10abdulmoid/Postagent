@@ -4,13 +4,16 @@ import logging
 import re
 from typing import Optional
 
-import httpx
 from bs4 import BeautifulSoup
 from openai import OpenAI, AuthenticationError
 
 from ..config import settings
+from ..utils.redact import redact
+from ..utils.safe_fetch import FetchBlocked, FetchFailed, safe_get
 
 logger = logging.getLogger(__name__)
+
+MAX_ARTICLE_BYTES = 2 * 1024 * 1024
 
 
 def fetch_article_content(url: str, max_chars: int = 4000) -> Optional[str]:
@@ -18,22 +21,19 @@ def fetch_article_content(url: str, max_chars: int = 4000) -> Optional[str]:
     Fetch and extract the main text content from an article URL.
 
     Args:
-        url: The article URL
+        url: The article URL (user-supplied or from a feed, so fetched with safe_get)
         max_chars: Maximum characters to return (to avoid token limits)
 
     Returns:
         Extracted article text or None if fetch fails
     """
     try:
-        headers = {
-            "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36"
-        }
+        result = safe_get(url, max_bytes=MAX_ARTICLE_BYTES)
+        if result.status_code != 200:
+            logger.warning(f"Failed to fetch article content from {url}: HTTP {result.status_code}")
+            return None
 
-        with httpx.Client(timeout=15, follow_redirects=True) as client:
-            response = client.get(url, headers=headers)
-            response.raise_for_status()
-
-        soup = BeautifulSoup(response.text, "html.parser")
+        soup = BeautifulSoup(result.text, "html.parser")
 
         # Remove script, style, nav, footer, header elements
         for tag in soup(["script", "style", "nav", "footer", "header", "aside", "form", "noscript"]):
@@ -68,8 +68,11 @@ def fetch_article_content(url: str, max_chars: int = 4000) -> Optional[str]:
         logger.info(f"Fetched {len(text)} chars from {url}")
         return text if text else None
 
-    except Exception as e:
+    except (FetchBlocked, FetchFailed) as e:
         logger.warning(f"Failed to fetch article content from {url}: {e}")
+        return None
+    except Exception as e:
+        logger.warning(f"Failed to parse article content from {url}: {type(e).__name__}")
         return None
 
 
@@ -145,8 +148,8 @@ class LLMAgent:
             self.last_error = "Your API key was rejected. Save a new one in Settings."
             return None
         except Exception as e:
-            logger.error(f"AI generation failed: {e}")
-            self.last_error = f"The AI request failed: {str(e)[:200]}"
+            logger.error(f"AI generation failed: {redact(str(e))}")
+            self.last_error = f"The AI request failed: {redact(str(e))[:200]}"
             return None
 
     def _get_system_prompt(self) -> str:
