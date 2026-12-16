@@ -9,7 +9,7 @@ from starlette.concurrency import run_in_threadpool
 from ..config import settings
 from ..crypto import decrypt
 from ..db import Database
-from ..drafting.generator import generate_post_draft
+from ..drafting.generator import draft_post
 from ..feeds.normalize import normalize_url
 from ..feeds.rss import fetch_feed
 from ..images.unsplash import generate_image_search_query, search_image
@@ -30,10 +30,23 @@ def user_api_key(user: User) -> Optional[str]:
 
 async def create_draft_for_article(
     db: Database, user: User, article: Article, include_image: bool = False
-) -> int:
-    """Generate a post for the article and save it as one of the user's drafts."""
+) -> tuple[int, Optional[str]]:
+    """
+    Generate a post for the article and save it as one of the user's drafts.
+
+    Returns:
+        (draft id, note) where note says why the basic template was used instead of AI,
+        or None when the AI wrote the post.
+    """
+    api_key = user_api_key(user)
     # Generation makes blocking network calls; keep them off the event loop.
-    post_text = await run_in_threadpool(generate_post_draft, article, user_api_key(user))
+    post_text, ai_problem = await run_in_threadpool(draft_post, article, api_key)
+    if not api_key:
+        ai_problem = (
+            "Your saved API key can't be read (the server's SECRET_KEY changed). Save it again in Settings."
+            if user.groq_key_encrypted
+            else "No API key saved. Add your Groq key in Settings for AI-written posts."
+        )
 
     image_url = image_thumb_url = image_attribution = None
     if include_image and settings.unsplash_access_key:
@@ -55,7 +68,7 @@ async def create_draft_for_article(
         image_thumb_url=image_thumb_url,
         image_attribution=image_attribution,
     )
-    return db.create_draft(user.id, draft)
+    return db.create_draft(user.id, draft), ai_problem
 
 
 async def poll_for_user(
@@ -83,8 +96,10 @@ async def poll_for_user(
                 article.url = normalize_url(article.url)
                 if db.is_url_seen(user.id, article.url):
                     continue
-                draft_id = await create_draft_for_article(db, user, article, include_images)
+                draft_id, ai_problem = await create_draft_for_article(db, user, article, include_images)
                 logger.info(f"Created draft {draft_id} for user {user.id}: {article.title}")
+                if ai_problem:
+                    logger.warning(f"Draft {draft_id} used the basic template: {ai_problem}")
                 created += 1
         except Exception as e:
             logger.error(f"Error processing feed {feed.url} for user {user.id}: {e}", exc_info=True)
