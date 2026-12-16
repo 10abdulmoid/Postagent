@@ -3,136 +3,6 @@
 {% block title %}Home - LinkedIn Post Agent{% endblock %}
 
 {% block content %}
-{% if not token_valid %}
-<!-- Welcome Page for Logged Out Users -->
-<div class="welcome-container">
-    <div class="welcome-logo">
-        <span class="logo-main">post</span><span class="logo-accent">agent</span>
-    </div>
-    <h1 class="welcome-title">Welcome to PostAgent</h1>
-    <p class="welcome-description">
-        Your AI-powered LinkedIn content automation tool. PostAgent collects articles from RSS feeds, 
-        generates engaging post drafts using AI, and lets you review and approve before publishing 
-        to your LinkedIn profile.
-    </p>
-    <div class="welcome-features">
-        <div class="feature-item">
-            <span class="feature-icon">📡</span>
-            <span>Auto-poll RSS feeds for fresh content</span>
-        </div>
-        <div class="feature-item">
-            <span class="feature-icon">🤖</span>
-            <span>AI-powered draft generation with Ollama</span>
-        </div>
-        <div class="feature-item">
-            <span class="feature-icon">✅</span>
-            <span>Human-in-the-loop approval workflow</span>
-        </div>
-    </div>
-    <a href="/login" class="btn-login-large">
-        <svg class="linkedin-icon" viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
-            <path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433c-1.144 0-2.063-.926-2.063-2.065 0-1.138.92-2.063 2.063-2.063 1.14 0 2.064.925 2.064 2.063 0 1.139-.925 2.065-2.064 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z"/>
-        </svg>
-        Login with LinkedIn
-    </a>
-</div>
-
-<style>
-.welcome-container {
-    max-width: 600px;
-    margin: 80px auto;
-    text-align: center;
-    padding: 50px 40px;
-    background: var(--bg-secondary);
-    border: 1px solid var(--border-color);
-    border-radius: 12px;
-}
-
-.welcome-logo {
-    font-size: 32px;
-    font-weight: 700;
-    margin-bottom: 20px;
-}
-
-.logo-main {
-    color: var(--accent-cyan);
-}
-
-.logo-accent {
-    color: var(--text-muted);
-}
-
-.welcome-title {
-    font-size: 28px;
-    font-weight: 600;
-    color: var(--text-primary);
-    margin-bottom: 20px;
-}
-
-.welcome-description {
-    color: var(--text-secondary);
-    font-size: 15px;
-    line-height: 1.8;
-    margin-bottom: 35px;
-}
-
-.welcome-features {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    margin-bottom: 40px;
-    text-align: left;
-    max-width: 380px;
-    margin-left: auto;
-    margin-right: auto;
-}
-
-.feature-item {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 12px 16px;
-    background: var(--bg-primary);
-    border: 1px solid var(--border-color);
-    border-radius: 6px;
-    font-size: 13px;
-    color: var(--text-secondary);
-}
-
-.feature-icon {
-    font-size: 18px;
-}
-
-.btn-login-large {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 10px;
-    padding: 14px 32px;
-    background: linear-gradient(135deg, #0077B5, #00a0dc);
-    border: none;
-    border-radius: 6px;
-    color: white;
-    font-family: inherit;
-    font-size: 16px;
-    font-weight: 600;
-    text-decoration: none;
-    cursor: pointer;
-    transition: all 0.3s ease;
-    box-shadow: 0 4px 15px rgba(0, 119, 181, 0.3);
-}
-
-.btn-login-large:hover {
-    transform: translateY(-2px);
-    box-shadow: 0 6px 20px rgba(0, 119, 181, 0.4);
-}
-
-.linkedin-icon {
-    opacity: 0.9;
-}
-</style>
-
-{% else %}
 <!-- Dashboard for Logged In Users -->
 <div class="page-header">
     <h1 class="page-title">> <span>Overview</span></h1>
@@ -149,6 +19,12 @@
 {% endif %}
 {% if feed_error %}
 <div class="alert alert-error">✗ {{ feed_error }}</div>
+{% endif %}
+{% if not user.has_ai_key %}
+<div class="alert alert-warning">
+    No AI key yet, so drafts use a basic template.
+    <a href="/settings" style="color: var(--accent-cyan);">Add your free Groq API key</a> to get AI-written posts.
+</div>
 {% endif %}
 
 <!-- Stats Grid -->
@@ -173,35 +49,21 @@
     <div class="card-body" style="padding: 0;">
         <table class="table">
             <tr>
-                <td style="width: 200px;">Configuration</td>
-                <td>
-                    {% if config_ok %}
-                        <span class="status status-ok">✓ OK</span>
-                    {% else %}
-                        <span class="status status-error">✗ MISSING</span>
-                        <span class="text-muted" style="margin-left: 10px; font-size: 12px;">Check .env file</span>
-                    {% endif %}
-                </td>
-            </tr>
-            <tr>
-                <td>LinkedIn OAuth</td>
-                <td>
-                    {% if token_valid %}
-                        <span class="status status-ok">✓ AUTHENTICATED</span>
-                        {% if token and token.person_urn %}
-                            <code style="margin-left: 10px;">{{ token.person_urn }}</code>
-                        {% endif %}
-                    {% else %}
-                        <span class="status status-error">✗ NOT AUTHENTICATED</span>
-                        <a href="/login" class="btn btn-sm btn-primary" style="margin-left: 10px;">Login</a>
-                    {% endif %}
-                </td>
-            </tr>
-            <tr>
-                <td>Database</td>
+                <td style="width: 200px;">LinkedIn</td>
                 <td>
                     <span class="status status-ok">✓ CONNECTED</span>
-                    <code style="margin-left: 10px;">{{ db_path }}</code>
+                    <span class="text-muted" style="margin-left: 10px; font-size: 12px;">{{ user.name }}</span>
+                </td>
+            </tr>
+            <tr>
+                <td>AI Key</td>
+                <td>
+                    {% if user.has_ai_key %}
+                        <span class="status status-ok">✓ SET</span>
+                    {% else %}
+                        <span class="status status-warning">NOT SET</span>
+                        <a href="/settings" class="btn btn-sm btn-primary" style="margin-left: 10px;">Add key</a>
+                    {% endif %}
                 </td>
             </tr>
             <tr>
@@ -227,12 +89,9 @@
     <div class="card-header">> Quick Actions</div>
     <div class="card-body">
         <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
-            {% if not token_valid %}
-                <a href="/login" class="btn btn-primary">Login with LinkedIn</a>
-            {% endif %}
-            
             {% if feeds %}
                 <form method="post" action="/poll" style="display: inline-flex; align-items: center; gap: 10px;">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                     <button type="submit" class="btn btn-primary" title="Fetch new articles from RSS feeds and generate AI drafts">
                         🔄 Generate New Drafts
                     </button>
@@ -247,6 +106,7 @@
             {% if pending_count > 0 %}
                 <a href="/drafts?status=PENDING" class="btn btn-success">Review Drafts ({{ pending_count }})</a>
                 <form method="post" action="/clear-pending" style="display: inline;" onsubmit="return confirm('Are you sure you want to delete all {{ pending_count }} pending drafts? This cannot be undone.');">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                     <button type="submit" class="btn btn-danger" title="Delete all pending drafts">
                         🗑️ Clear Pending ({{ pending_count }})
                     </button>
@@ -266,6 +126,7 @@
     <div class="card-body">
         <p class="text-muted mb-20" style="font-size: 12px;">Paste any article URL and AI will generate a LinkedIn post draft.</p>
         <form method="post" action="/add-article" id="article-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <div class="form-row">
                 <input type="url" name="article_url" class="form-input" placeholder="https://example.com/article" required>
                 <input type="text" name="article_title" class="form-input" placeholder="Title (optional)" style="max-width: 250px;">
@@ -432,7 +293,10 @@ document.getElementById('article-form').addEventListener('submit', function(e) {
         btn.classList.remove('loading');
         btn.textContent = originalText;
         
-        if (response.ok || response.redirected) {
+        const errorMessage = new URL(response.url).searchParams.get('article_error');
+        if (errorMessage) {
+            alert(errorMessage);
+        } else if (response.ok) {
             // Show success toast
             const toast = document.getElementById('toast');
             toast.classList.add('show');
@@ -461,6 +325,7 @@ document.getElementById('article-form').addEventListener('submit', function(e) {
     <div class="card-body">
         <p class="text-muted mb-20" style="font-size: 12px;">Add RSS/Atom feeds to automatically poll for new articles.</p>
         <form method="post" action="/add-feed" style="margin-bottom: 20px;">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <div class="form-row">
                 <input type="url" name="feed_url" class="form-input" placeholder="https://example.com/feed.xml" required>
                 <button type="submit" class="btn btn-warning">Add Feed</button>
@@ -473,6 +338,7 @@ document.getElementById('article-form').addEventListener('submit', function(e) {
             <li class="feed-item">
                 <span class="feed-url">{{ feed }}</span>
                 <form method="post" action="/remove-feed" style="display: inline;">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                     <input type="hidden" name="feed_url" value="{{ feed }}">
                     <button type="submit" class="btn-remove">✕</button>
                 </form>
@@ -489,13 +355,11 @@ document.getElementById('article-form').addEventListener('submit', function(e) {
 <div class="info-box">
     <div class="info-box-title">💡 Getting Started</div>
     <ol>
-        <li>Configure LinkedIn OAuth credentials in <code>.env</code></li>
-        <li>Click "Login with LinkedIn" to authenticate</li>
+        <li>Get a free API key at <a href="https://console.groq.com/keys" target="_blank" rel="noopener" style="color: var(--accent-cyan);">console.groq.com/keys</a> and add it in <a href="/settings" style="color: var(--accent-cyan);">Settings</a></li>
         <li>Add RSS feeds or paste article links</li>
-        <li>Click "Poll Feeds Now" to generate AI drafts</li>
+        <li>Click "Generate New Drafts" (feeds are also checked automatically)</li>
         <li>Review drafts and click "Approve" to post</li>
     </ol>
 </div>
 
-{% endif %}
 {% endblock %}

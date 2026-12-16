@@ -9,7 +9,7 @@ from urllib.parse import urlencode
 import requests
 
 from ..config import settings
-from ..models import Token
+from ..models import LinkedInProfile, Token
 
 logger = logging.getLogger(__name__)
 
@@ -85,38 +85,26 @@ def exchange_code_for_token(code: str) -> Optional[Token]:
             logger.error("No access token in response")
             return None
 
-        # Calculate expiration timestamp
         expires_at = int(time.time()) + expires_in
 
-        # Try to fetch user info to get person URN
-        person_urn = fetch_person_urn(access_token)
-
-        token = Token(
-            access_token=access_token,
-            expires_at=expires_at,
-            person_urn=person_urn,
-        )
-
         logger.info("Successfully obtained access token")
-        return token
+        # person_urn is filled in from the userinfo profile at sign-in.
+        return Token(access_token=access_token, expires_at=expires_at)
 
     except Exception as e:
         logger.error(f"Error exchanging code for token: {e}", exc_info=True)
         return None
 
 
-def fetch_person_urn(access_token: str) -> Optional[str]:
+def fetch_userinfo(access_token: str) -> Optional[LinkedInProfile]:
     """
-    Fetch the authenticated user's person URN using OpenID Connect userinfo.
-
-    Args:
-        access_token: LinkedIn access token
+    Fetch the signed-in member's identity from the OpenID Connect userinfo endpoint.
+    Needs the openid and profile scopes (email adds the email address).
 
     Returns:
-        Person URN (urn:li:person:XXXX) or None
+        LinkedInProfile, or None if LinkedIn didn't return a member id
     """
     try:
-        logger.info("Fetching user info from OpenID Connect userinfo endpoint")
         response = requests.get(
             USER_INFO_URL,
             headers={"Authorization": f"Bearer {access_token}"},
@@ -129,20 +117,24 @@ def fetch_person_urn(access_token: str) -> Optional[str]:
             )
             return None
 
-        user_data = response.json()
-        # OpenID Connect returns 'sub' as the user ID
-        user_id = user_data.get("sub")
+        data = response.json()
+        sub = data.get("sub")
+        if not sub:
+            logger.warning("No 'sub' field in userinfo response")
+            return None
 
-        if user_id:
-            person_urn = f"urn:li:person:{user_id}"
-            logger.info(f"Retrieved person URN: {person_urn}")
-            return person_urn
-
-        logger.warning("No 'sub' field in userinfo response")
-        return None
+        name = data.get("name") or " ".join(
+            part for part in (data.get("given_name"), data.get("family_name")) if part
+        )
+        return LinkedInProfile(
+            sub=sub,
+            name=name or "",
+            email=data.get("email") or "",
+            picture_url=data.get("picture") or "",
+        )
 
     except Exception as e:
-        logger.warning(f"Error fetching person URN: {e}")
+        logger.warning(f"Error fetching user info: {e}")
         return None
 
 

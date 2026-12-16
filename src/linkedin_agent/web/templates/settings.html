@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+
+{% block title %}Settings - LinkedIn Post Agent{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1 class="page-title">> <span>Settings</span></h1>
+</div>
+
+{% if success %}
+<div class="alert alert-success">✓ {{ success }}</div>
+{% endif %}
+{% if error %}
+<div class="alert alert-error">✗ {{ error }}</div>
+{% endif %}
+
+<div class="card mb-30">
+    <div class="card-header">> AI API Key (Groq)</div>
+    <div class="card-body">
+        {% if key_unreadable %}
+        <div class="alert alert-warning">
+            Your saved key can no longer be read (the server's secret was changed). Paste it again below.
+        </div>
+        {% elif masked_key %}
+        <p style="margin-bottom: 15px;">
+            <span class="status status-ok">✓ SET</span>
+            <code style="margin-left: 10px;">{{ masked_key }}</code>
+            <span class="text-muted" style="margin-left: 10px; font-size: 12px;">model: {{ ai_model }}</span>
+        </p>
+        {% else %}
+        <p class="text-muted" style="margin-bottom: 15px; font-size: 12px;">
+            No key yet. Drafts use a basic template until you add one.
+        </p>
+        {% endif %}
+
+        <form method="post" action="/settings/api-key" style="margin-bottom: 15px;">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <div class="form-row">
+                <input type="password" name="api_key" class="form-input" placeholder="gsk_..." autocomplete="off" required>
+                <button type="submit" class="btn btn-primary">{% if masked_key %}Replace Key{% else %}Save Key{% endif %}</button>
+            </div>
+        </form>
+
+        {% if user.has_ai_key %}
+        <form method="post" action="/settings/api-key/delete" onsubmit="return confirm('Remove your API key?');">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button type="submit" class="btn btn-danger btn-sm">Remove Key</button>
+        </form>
+        {% endif %}
+    </div>
+</div>
+
+<div class="info-box">
+    <div class="info-box-title">🔑 Getting a free Groq key</div>
+    <ol>
+        <li>Sign up at <a href="https://console.groq.com/keys" target="_blank" rel="noopener" style="color: var(--accent-cyan);">console.groq.com/keys</a> (free, no card needed)</li>
+        <li>Click "Create API Key" and copy it</li>
+        <li>Paste it above. It is checked with Groq, then stored encrypted and used only for your drafts.</li>
+    </ol>
+</div>
+{% endblock %}

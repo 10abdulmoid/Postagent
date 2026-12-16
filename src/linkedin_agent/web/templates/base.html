@@ -6,6 +6,7 @@
     <title>{% block title %}LinkedIn Post Agent{% endblock %}</title>
     <link rel="icon" type="image/svg+xml" href="/static/Postagent_fevicon.svg">
     <link rel="icon" type="image/png" sizes="32x32" href="/static/Postagent_fevicon.svg">
+    {% block head %}{% endblock %}
     <style>
         @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&display=swap');
         
@@ -59,7 +60,7 @@
         
         .sidebar-footer { position: absolute; bottom: 0; left: 0; right: 0; padding: 15px 20px; border-top: 1px solid var(--border-color); font-size: 11px; color: var(--text-muted); }
         
-        .main-content { flex: 1; margin-left: 220px; padding: 30px 40px; }
+        .main-content { flex: 1; min-width: 0; margin-left: 220px; padding: 30px 40px; }
         .main-content-full { margin-left: 0; }
         
         .page-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 30px; padding-bottom: 20px; border-bottom: 1px solid var(--border-color); }
@@ -172,8 +173,10 @@
             align-items: center;
             justify-content: center;
             font-size: 18px;
+            object-fit: cover;
+            flex-shrink: 0;
         }
-        .profile-info { flex: 1; }
+        .profile-info { flex: 1; min-width: 0; }
         .profile-status {
             font-size: 12px;
             color: var(--accent-green);
@@ -211,7 +214,7 @@
 </head>
 <body>
     <div class="layout">
-        {% if token_valid %}
+        {% if user %}
         <aside class="sidebar">
             <div class="logo">
                 <a href="/">post<span>agent</span></a> ~/linkedin
@@ -224,18 +227,24 @@
                 <a href="/drafts?status=PENDING" class="nav-link {% if request.query_params.get('status') == 'PENDING' %}active{% endif %}">Pending</a>
                 <a href="/drafts?status=POSTED" class="nav-link {% if request.query_params.get('status') == 'POSTED' %}active{% endif %}">Posted</a>
                 <a href="/drafts?status=FAILED" class="nav-link {% if request.query_params.get('status') == 'FAILED' %}active{% endif %}">Failed</a>
+                <a href="/settings" class="nav-link {% if request.url.path == '/settings' %}active{% endif %}">Settings</a>
             </div>
-            
+
             <div class="nav-section">
                 <div class="nav-section-title">> Account</div>
                 <div class="profile-card">
+                    {% if user.picture_url %}
+                    <img class="profile-icon" src="{{ user.picture_url }}" alt="" referrerpolicy="no-referrer">
+                    {% else %}
                     <div class="profile-icon">👤</div>
+                    {% endif %}
                     <div class="profile-info">
-                        <div class="profile-status">Connected</div>
-                        <div class="profile-urn">{{ token.person_urn[:20] if token and token.person_urn else 'LinkedIn' }}...</div>
+                        <div class="profile-status">{{ user.name or 'LinkedIn member' }}</div>
+                        <div class="profile-urn">{% if user.has_ai_key %}AI key set{% else %}No AI key{% endif %}</div>
                     </div>
                 </div>
                 <form method="post" action="/logout" style="margin-top: 10px;">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                     <button type="submit" class="btn-logout">Logout</button>
                 </form>
             </div>
@@ -247,7 +256,7 @@
         </aside>
         {% endif %}
         
-        <main class="main-content {% if not token_valid %}main-content-full{% endif %}">
+        <main class="main-content {% if not user %}main-content-full{% endif %}">
             {% block content %}{% endblock %}
         </main>
     </div>

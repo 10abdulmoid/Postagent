@@ -5,7 +5,6 @@ from typing import Optional
 
 import requests
 
-from ..config import settings
 from ..models import Token
 
 logger = logging.getLogger(__name__)
@@ -27,7 +26,7 @@ def post_to_linkedin(token: Token, post_text: str) -> tuple[bool, str]:
     """
     try:
         # Determine author URN
-        author_urn = token.person_urn or settings.linkedin_person_urn
+        author_urn = token.person_urn
 
         if not author_urn:
             error = "No person URN available. Set LINKEDIN_PERSON_URN or complete OAuth with r_liteprofile scope."
@@ -98,7 +97,7 @@ def post_to_linkedin_with_image(
     """
     try:
         # Determine author URN
-        author_urn = token.person_urn or settings.linkedin_person_urn
+        author_urn = token.person_urn
 
         if not author_urn:
             error = "No person URN available."
@@ -176,12 +175,12 @@ def validate_posting_requirements(token: Optional[Token]) -> tuple[bool, str]:
         return False, "Invalid token: missing access_token"
 
     # Check for person URN
-    author_urn = token.person_urn or settings.linkedin_person_urn
+    author_urn = token.person_urn
     if not author_urn:
         return (
             False,
-            "No person URN available. Set LINKEDIN_PERSON_URN environment variable "
-            "or ensure OAuth includes r_liteprofile scope.",
+            "No LinkedIn person URN on this account. "
+            "Sign out and sign in with LinkedIn again.",
         )
 
     return True, ""

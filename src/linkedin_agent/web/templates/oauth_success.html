@@ -9,19 +9,24 @@
 
 <div class="success-container">
     <div class="success-icon">✓</div>
-    <h2 class="success-title">Successfully Connected!</h2>
-    <p class="success-message">Your LinkedIn account has been authenticated. You can now approve drafts and post directly to your LinkedIn profile.</p>
-    
-    {% if person_urn %}
+    <h2 class="success-title">Welcome{% if user and user.name %}, {{ user.name }}{% endif %}!</h2>
+    <p class="success-message">You're signed in with LinkedIn. Drafts you approve are posted to your own LinkedIn profile.</p>
+
+    {% if user and not user.has_ai_key %}
     <div class="urn-badge">
-        <span class="urn-label">Account ID:</span>
-        <code>{{ person_urn }}</code>
+        <span class="urn-label">Next step:</span>
+        add your free Groq API key so drafts are written by AI.
     </div>
     {% endif %}
-    
+
     <div class="success-actions">
+        {% if user and not user.has_ai_key %}
+        <a href="/settings" class="btn btn-primary">Add API Key</a>
+        <a href="/" class="btn">Go to Dashboard</a>
+        {% else %}
         <a href="/" class="btn btn-primary">Go to Dashboard</a>
         <a href="/drafts?status=PENDING" class="btn btn-success">Review Pending Drafts</a>
+        {% endif %}
     </div>
 </div>
 
